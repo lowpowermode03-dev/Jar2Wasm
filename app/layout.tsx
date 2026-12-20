@@ -7,6 +7,10 @@ export const metadata: Metadata = {
   title: "Jar2Wasm — Convert JAR/ZIP to WebAssembly web apps",
   description:
     "A browser-based converter that analyzes Java JAR/ZIP packages and produces runnable WebAssembly web projects — real bytecode translation, existing-WASM packaging, or an honest migration plan.",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#1f4fa3" },
+    { media: "(prefers-color-scheme: dark)", color: "#0d1622" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
