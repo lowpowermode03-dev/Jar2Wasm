@@ -102,6 +102,8 @@ export const RUNTIME_JS_SOURCE = String.raw`
       if (cid === CID.CHARACTER) return allocStringFromJs(String.fromCharCode(readI32(ptr + 8) & 0xffff));
       if (cid === CID.BYTE) return allocStringFromJs(String(dv().getInt8(ptr + 8)));
       if (cid === CID.SHORT) return allocStringFromJs(String(dv().getInt16(ptr + 8, true)));
+      var th = throwableLabel(ptr);
+      if (th !== null) return allocStringFromJs(th);
       var name = classNames[cid];
       var label = name ? name.split("/").join(".") : "java.lang.Object";
       return allocStringFromJs(label + "@" + (ptr >>> 0).toString(16));
@@ -110,7 +112,140 @@ export const RUNTIME_JS_SOURCE = String.raw`
       var end = (to === undefined) ? s.length : to;
       if (from < 0 || end < from || end > s.length) throw new Error("StringIndexOutOfBoundsException: " + from + ", " + end + ", " + s.length);
     }
+    function throwableLabel(ptr) {
+      var cid = readI32(ptr);
+      var name = classNames[cid];
+      if (!name) return null;
+      var simple = name.slice(name.lastIndexOf("/") + 1);
+      if (simple === "Throwable" || simple.slice(-9) === "Exception" || simple.slice(-5) === "Error") {
+        var dotted = name.split("/").join(".");
+        var msgPtr = readI32(ptr + 4);
+        if (msgPtr !== 0) {
+          var msg = readStringOrNull(msgPtr);
+          if (msg) return dotted + ": " + msg;
+        }
+        return dotted;
+      }
+      return null;
+    }
     function printVal(v, isErr, newline) { hooks.write(newline ? v + "\n" : v, isErr); }
+
+    // --- TeaVM-inspired classlib support helpers (append-only HOST_IMPORTS;
+    // keep in sync with lib/translator.ts and lib/host.ts) ---
+    function readCharArray(ptr) {
+      var len = readI32(ptr + 4);
+      var mem = new Uint8Array(getMemory().buffer);
+      var out = "";
+      for (var i = 0; i < len; i++) {
+        var off = ptr + 12 + i * 2;
+        out += String.fromCharCode(mem[off] | (mem[off + 1] << 8));
+      }
+      return out;
+    }
+    function allocCharArrayFromJs(str) {
+      var p = alloc(12 + str.length * 2);
+      writeI32(p, CID.ARRAY); writeI32(p + 4, str.length); writeI32(p + 8, 5); // typecode 5 = char
+      var mem = new Uint8Array(getMemory().buffer);
+      for (var i = 0; i < str.length; i++) {
+        var c = str.charCodeAt(i);
+        mem[p + 12 + i * 2] = c & 0xff;
+        mem[p + 13 + i * 2] = (c >> 8) & 0xff;
+      }
+      return p;
+    }
+    function allocStringArrayFromJs(parts) {
+      var p = alloc(12 + parts.length * 4);
+      writeI32(p, CID.ARRAY); writeI32(p + 4, parts.length); writeI32(p + 8, CID.STRING);
+      for (var i = 0; i < parts.length; i++) writeI32(p + 12 + i * 4, allocStringFromJs(parts[i]));
+      return p;
+    }
+    function intToRadix(v, radix) {
+      var r = radix | 0;
+      if (r < 2 || r > 36) r = 10;
+      return (v | 0).toString(r);
+    }
+    function longToRadix(v, radix) {
+      var r = radix | 0;
+      if (r < 2 || r > 36) r = 10;
+      return v.toString(r);
+    }
+    function parseRadixToBigInt(str, radix) {
+      function fail() { throw new Error("NumberFormatException: For input string: \"" + str + "\""); }
+      if (str.length === 0) fail();
+      var idx = 0;
+      var neg = false;
+      if (str.charAt(0) === "-") { neg = true; idx = 1; }
+      else if (str.charAt(0) === "+") idx = 1;
+      if (idx >= str.length) fail();
+      var val = 0n;
+      for (; idx < str.length; idx++) {
+        var c = str.charCodeAt(idx);
+        var d = -1;
+        if (c >= 48 && c <= 57) d = c - 48;
+        else if (c >= 97 && c <= 122) d = c - 87;
+        else if (c >= 65 && c <= 90) d = c - 55;
+        if (d < 0 || d >= radix) fail();
+        val = val * BigInt(radix) + BigInt(d);
+      }
+      return neg ? -val : val;
+    }
+    function intBitCount(v) {
+      // Adapted from TeaVM TInteger.bitCount (Apache-2.0): the classic SWAR popcount.
+      var i = v | 0;
+      i = ((i & 0xAAAAAAAA) >>> 1) + (i & 0x55555555);
+      i = ((i & 0xCCCCCCCC) >>> 2) + (i & 0x33333333);
+      i = ((i & 0x70707070) >>> 4) + (i & 0x07070707);
+      i = ((i & 0x0F000F00) >>> 8) + (i & 0x000F000F);
+      i = ((i & 0x001F0000) >>> 16) + (i & 0x0000001F);
+      return i | 0;
+    }
+    function longBitCount(v) {
+      var i = v & 0xffffffffffffffffn;
+      var n = 0;
+      while (i !== 0n) { i &= i - 1n; n++; }
+      return n;
+    }
+    function floorDivModI(a, b) {
+      if ((b | 0) === 0) throw new Error("ArithmeticException: / by zero");
+      var r0 = (a | 0) % (b | 0);
+      var q = ((a | 0) - r0) / (b | 0);
+      var r = r0;
+      if (r !== 0 && (r < 0) !== (b < 0)) { q -= 1; r += b; }
+      return [q | 0, r | 0];
+    }
+    function ceilDivModI(a, b) {
+      if ((b | 0) === 0) throw new Error("ArithmeticException: / by zero");
+      var r0 = (a | 0) % (b | 0);
+      var q = ((a | 0) - r0) / (b | 0);
+      var r = r0;
+      if (r !== 0 && (r < 0) === (b < 0)) { q += 1; r -= b; }
+      return [q | 0, r | 0];
+    }
+    function floorDivModJ(a, b) {
+      if (b === 0n) throw new Error("ArithmeticException: / by zero");
+      var q = a / b;
+      var r = a % b;
+      if (r !== 0n && (r < 0n) !== (b < 0n)) { q -= 1n; r += b; }
+      return [q, r];
+    }
+    function ceilDivModJ(a, b) {
+      if (b === 0n) throw new Error("ArithmeticException: / by zero");
+      var q = a / b;
+      var r = a % b;
+      if (r !== 0n && (r < 0n) === (b < 0n)) { q += 1n; r -= b; }
+      return [q, r];
+    }
+    function mathRint(x) {
+      if (!Number.isFinite(x)) return x;
+      var f = Math.floor(x);
+      var diff = x - f;
+      var r;
+      if (diff < 0.5) r = f;
+      else if (diff > 0.5) r = f + 1;
+      else r = f % 2 === 0 ? f : f + 1;
+      return r === 0 && x < 0 ? -0 : r;
+    }
+
 
     return {
       printlnString: function (p) { printVal(readString(p), false, true); },
@@ -216,7 +351,177 @@ export const RUNTIME_JS_SOURCE = String.raw`
       mathMinF: function (a, b) { return Math.min(a, b); },
       mathMaxD: function (a, b) { return Math.max(a, b); },
       mathMinD: function (a, b) { return Math.min(a, b); },
-      mathPow: function (a, b) { return Math.pow(a, b); }
+      mathPow: function (a, b) { return Math.pow(a, b); },
+      // --- TeaVM-inspired classlib expansion (append-only) ---
+      strLastIndexOf: function (a, b) { return readString(a).lastIndexOf(readString(b)); },
+      strLastIndexOfFrom: function (a, b, from) { var f = from | 0; return f < 0 ? -1 : readString(a).lastIndexOf(readString(b), f); },
+      strLastIndexOfChar: function (a, c) { return readString(a).lastIndexOf(String.fromCharCode(c & 0xffff)); },
+      strLastIndexOfCharFrom: function (a, c, from) { var f = from | 0; return f < 0 ? -1 : readString(a).lastIndexOf(String.fromCharCode(c & 0xffff), f); },
+      strIndexOfCharFrom: function (a, c, from) { return readString(a).indexOf(String.fromCharCode(c & 0xffff), Math.max(0, from | 0)); },
+      strEqualsIgnoreCase: function (a, b) { return readString(a).toLowerCase() === readString(b).toLowerCase() ? 1 : 0; },
+      strReplaceChar: function (a, oldC, newC) { return allocStringFromJs(readString(a).split(String.fromCharCode(oldC & 0xffff)).join(String.fromCharCode(newC & 0xffff))); },
+      strReplaceSeq: function (a, b, c) { return allocStringFromJs(readString(a).split(readString(b)).join(readString(c))); },
+      strRepeat: function (a, n) {
+        var count = n | 0;
+        if (count < 0) throw new Error("IllegalArgumentException: count is negative");
+        return allocStringFromJs(readString(a).repeat(count));
+      },
+      strSplit: function (a, regexPtr) {
+        var str = readString(a);
+        var pattern = readString(regexPtr);
+        var parts;
+        try { parts = str.split(new RegExp(pattern)); }
+        catch (e) { parts = str.split(pattern); }
+        if (str !== "") {
+          while (parts.length > 0 && parts[parts.length - 1] === "") parts.pop();
+        }
+        return allocStringArrayFromJs(parts);
+      },
+      strToCharArray: function (a) { return allocCharArrayFromJs(readString(a)); },
+      strValueOfCharArray: function (a) { return allocStringFromJs(readCharArray(a)); },
+      strInitCharArray: function (dst, arr) {
+        var o = allocStringFromJs(readCharArray(arr));
+        writeI32(dst + 4, readI32(o + 4));
+      },
+      strInitByteArray: function (dst, arr) {
+        var len = readI32(arr + 4);
+        var bytes = new Uint8Array(getMemory().buffer, arr + 12, len);
+        var buf = alloc(4 + len);
+        writeI32(buf, len);
+        new Uint8Array(getMemory().buffer, buf + 4, len).set(bytes);
+        writeI32(dst + 4, buf);
+      },
+      sbReverse: function (sb) { return sbWrite(sb, [...sbRead(sb)].reverse().join("")); },
+      sbDelete: function (sb, i, j) {
+        var str = sbRead(sb);
+        var from = i | 0;
+        var to = j | 0;
+        if (from < 0 || from > str.length || to < from) throw new Error("StringIndexOutOfBoundsException: " + from + ", " + to + ", " + str.length);
+        if (to > str.length) to = str.length;
+        return sbWrite(sb, str.slice(0, from) + str.slice(to));
+      },
+      sbInsertStr: function (sb, off, sPtr) {
+        var str = sbRead(sb);
+        var o = off | 0;
+        if (o < 0 || o > str.length) throw new Error("StringIndexOutOfBoundsException: String index out of range: " + o);
+        return sbWrite(sb, str.slice(0, o) + readString(sPtr) + str.slice(o));
+      },
+      sbAppendCharArray: function (sb, arr) { return sbWrite(sb, sbRead(sb) + readCharArray(arr)); },
+      sbAppendSb: function (sb, other) { return sbWrite(sb, sbRead(sb) + sbRead(other)); },
+      sbSubstring: function (sb, i, j) { var str = sbRead(sb); boundsCheck(str, i | 0, j | 0); return allocStringFromJs(str.slice(i | 0, j | 0)); },
+      sbSubstringFrom: function (sb, i) { var str = sbRead(sb); boundsCheck(str, i | 0); return allocStringFromJs(str.slice(i | 0)); },
+      sbSetLength: function (sb, n) {
+        var len = n | 0;
+        if (len < 0) throw new Error("IndexOutOfBoundsException: " + len);
+        var str = sbRead(sb);
+        sbWrite(sb, len <= str.length ? str.slice(0, len) : str + "\0".repeat(len - str.length));
+      },
+      sbInitCharArray: function (sb, arr) { sbWrite(sb, readCharArray(arr)); },
+      mathSin: function (a) { return Math.sin(a); },
+      mathCos: function (a) { return Math.cos(a); },
+      mathTan: function (a) { return Math.tan(a); },
+      mathAsin: function (a) { return Math.asin(a); },
+      mathAcos: function (a) { return Math.acos(a); },
+      mathAtan: function (a) { return Math.atan(a); },
+      mathSinh: function (a) { return Math.sinh(a); },
+      mathCosh: function (a) { return Math.cosh(a); },
+      mathTanh: function (a) { return Math.tanh(a); },
+      mathExp: function (a) { return Math.exp(a); },
+      mathLog: function (a) { return Math.log(a); },
+      mathLog10: function (a) { return Math.log10(a); },
+      mathExpm1: function (a) { return Math.expm1(a); },
+      mathLog1p: function (a) { return Math.log1p(a); },
+      mathCbrt: function (a) { return Math.cbrt(a); },
+      mathToRadians: function (a) { return a * (Math.PI / 180); },
+      mathToDegrees: function (a) { return a * (180 / Math.PI); },
+      mathRint: function (a) { return mathRint(a); },
+      mathAtan2: function (a, b) { return Math.atan2(a, b); },
+      mathHypot: function (a, b) { return Math.hypot(a, b); },
+      mathFloorF: function (a) { return Math.fround(Math.floor(a)); },
+      mathCeilF: function (a) { return Math.fround(Math.ceil(a)); },
+      mathFloorDivI: function (a, b) { return floorDivModI(a, b)[0]; },
+      mathFloorModI: function (a, b) { return floorDivModI(a, b)[1]; },
+      mathCeilDivI: function (a, b) { return ceilDivModI(a, b)[0]; },
+      mathCeilModI: function (a, b) { return ceilDivModI(a, b)[1]; },
+      mathFloorDivJ: function (a, b) { return floorDivModJ(a, b)[0]; },
+      mathFloorModJ: function (a, b) { return floorDivModJ(a, b)[1]; },
+      mathCeilDivJ: function (a, b) { return ceilDivModJ(a, b)[0]; },
+      mathCeilModJ: function (a, b) { return ceilDivModJ(a, b)[1]; },
+      mathFloorDivJI: function (a, b) { return floorDivModJ(a, BigInt(b | 0))[0]; },
+      mathFloorModJI: function (a, b) { return floorDivModJ(a, BigInt(b | 0))[1]; },
+      mathCeilDivJI: function (a, b) { return ceilDivModJ(a, BigInt(b | 0))[0]; },
+      mathCeilModJI: function (a, b) { return ceilDivModJ(a, BigInt(b | 0))[1]; },
+      intToStringRadix: function (v, r) { return allocStringFromJs(intToRadix(v, r)); },
+      longToStringRadix: function (v, r) { return allocStringFromJs(longToRadix(v, r)); },
+      parseIntRadix: function (p, r) {
+        var str = readString(p);
+        var v = parseRadixToBigInt(str, r | 0);
+        if (v > 2147483647n || v < -2147483648n) throw new Error("NumberFormatException: For input string: \"" + str + "\"");
+        return Number(v);
+      },
+      parseLongRadix: function (p, r) {
+        var str = readString(p);
+        var v = parseRadixToBigInt(str, r | 0);
+        if (v > 9223372036854775807n || v < -9223372036854775808n) throw new Error("NumberFormatException: For input string: \"" + str + "\"");
+        return v;
+      },
+      intBitCount: function (v) { return intBitCount(v); },
+      longBitCount: function (v) { return longBitCount(v); },
+      intSignum: function (v) { return Math.sign(v | 0); },
+      longSignum: function (v) { return v > 0n ? 1 : v < 0n ? -1 : 0; },
+      intNumberOfLeadingZeros: function (v) { return Math.clz32(v | 0); },
+      intNumberOfTrailingZeros: function (v) {
+        var x = v | 0;
+        if (x === 0) return 32;
+        var n = 0;
+        while ((x & 1) === 0) { x >>>= 1; n++; }
+        return n;
+      },
+      longNumberOfLeadingZeros: function (v) {
+        var u = v & 0xffffffffffffffffn;
+        return u === 0n ? 64 : 64 - u.toString(2).length;
+      },
+      longNumberOfTrailingZeros: function (v) {
+        var x = v & 0xffffffffffffffffn;
+        if (x === 0n) return 64;
+        var n = 0;
+        while ((x & 1n) === 0n) { x >>= 1n; n++; }
+        return n;
+      },
+      intToHexString: function (v) { return allocStringFromJs(((v | 0) >>> 0).toString(16)); },
+      intToBinaryString: function (v) { return allocStringFromJs(((v | 0) >>> 0).toString(2)); },
+      intToOctalString: function (v) { return allocStringFromJs(((v | 0) >>> 0).toString(8)); },
+      longToHexString: function (v) { return allocStringFromJs((v & 0xffffffffffffffffn).toString(16)); },
+      longToBinaryString: function (v) { return allocStringFromJs((v & 0xffffffffffffffffn).toString(2)); },
+      longToOctalString: function (v) { return allocStringFromJs((v & 0xffffffffffffffffn).toString(8)); },
+      parseFloat: function (p) {
+        var str = readString(p).trim();
+        var core = /[fFdD]$/.test(str) ? str.slice(0, -1) : str;
+        var v = Number(core);
+        if (core === "" || Number.isNaN(v)) throw new Error("NumberFormatException: For input string: \"" + str + "\"");
+        return Math.fround(v);
+      },
+      parseBool: function (p) { return readString(p).toLowerCase() === "true" ? 1 : 0; },
+      charIsDigit: function (c) { return /^\p{Nd}$/u.test(String.fromCharCode(c & 0xffff)) ? 1 : 0; },
+      charIsLetter: function (c) { return /^\p{L}$/u.test(String.fromCharCode(c & 0xffff)) ? 1 : 0; },
+      charIsLetterOrDigit: function (c) {
+        var ch = String.fromCharCode(c & 0xffff);
+        return (/^\p{L}$/u.test(ch) || /^\p{Nd}$/u.test(ch) ? 1 : 0);
+      },
+      charIsWhitespace: function (c) {
+        var cp = c & 0xffff;
+        if (cp === 0x20 || (cp >= 0x09 && cp <= 0x0d) || (cp >= 0x1c && cp <= 0x1f)) return 1;
+        if (cp === 0xa0 || cp === 0x2007 || cp === 0x202f) return 0; // Java excludes non-breaking spaces
+        return (/^\p{Zs}$/u.test(String.fromCharCode(cp)) || cp === 0x2028 || cp === 0x2029 ? 1 : 0);
+      },
+      charToUpper: function (c) { return String.fromCharCode(c & 0xffff).toUpperCase().charCodeAt(0) & 0xffff; },
+      charToLower: function (c) { return String.fromCharCode(c & 0xffff).toLowerCase().charCodeAt(0) & 0xffff; },
+      excInitMsg: function (p, msg) { writeI32(p + 4, msg | 0); },
+      excInitMsg2: function (p, msg) { writeI32(p + 4, msg | 0); },
+      objPrintStackTrace: function (p) {
+        var label = throwableLabel(p);
+        hooks.write((label !== null ? label : readString(objToString(p))) + "\n", true);
+      }
     };
   }
 

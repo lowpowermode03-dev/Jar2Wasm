@@ -37,11 +37,12 @@ describe("archive security validation", () => {
     expect(findings.some((f) => /DUPLICATE/.test(f.code))).toBe(true);
   });
 
-  it("rejects archives over the entry-count limit", () => {
+  it("accepts archives with very many entries (no entry-count limit)", () => {
     const many: Record<string, string> = {};
-    for (let i = 0; i < 50; i++) many[`f${i}.txt`] = "x";
-    const findings = checkArchiveSecurity(parseCentralDirectory(zipOf(many)), { ...DEFAULT_LIMITS, maxEntries: 10 });
-    expect(codes(findings)).toContain("TOO_MANY_ENTRIES");
+    for (let i = 0; i < 5000; i++) many[`dir${i % 50}/f${i}.txt`] = "x";
+    const findings = checkArchiveSecurity(parseCentralDirectory(zipOf(many)), DEFAULT_LIMITS);
+    expect(findings.filter((f) => f.severity === "error")).toEqual([]);
+    expect(codes(findings)).not.toContain("TOO_MANY_ENTRIES");
   });
 
   it("flags encrypted entries", () => {

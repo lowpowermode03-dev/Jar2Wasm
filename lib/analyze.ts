@@ -319,7 +319,7 @@ export async function analyzePackage(
     }
     security = checkArchiveSecurity(zip, limits);
     const hasErrors = security.some((s) => s.severity === "error");
-    if (!hasErrors || zip.entries.length <= limits.maxEntries) {
+    if (!hasErrors || zip.totalUncompressed <= limits.maxTotalUncompressed) {
       try {
         files = extractArchive(bytes, zip, (path, info) =>
           !info.isDirectory && info.uncompressedSize <= limits.maxEntryUncompressed &&

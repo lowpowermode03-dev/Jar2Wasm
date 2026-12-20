@@ -555,4 +555,138 @@ const write = (name, data) => { writeFileSync(`public/samples/${name}`, data); c
 // ---- 9. invalid.jar (garbage bytes) -------------------------------------------
 write("invalid.jar", strToU8("this is not a zip archive at all"));
 
-console.log("done");
+
+
+// ---- 10. classlib.jar (TeaVM-inspired classlib surface) -----------------------
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const bipush = (v) => a.op(0x10, v & 0xff);
+  const sipush = (v) => a.op(0x11, ...U2(v & 0xffff));
+  const callS = (own, n, d) => a.op(0xb8, ...U2(cp.methodref(own, n, d)));
+  const callV = (own, n, d) => a.op(0xb6, ...U2(cp.methodref(own, n, d)));
+  const callSpec = (own, n, d) => a.op(0xb7, ...U2(cp.methodref(own, n, d)));
+  const pBool = () => a.op(0xb6, ...U2(cp.methodref("java/io/PrintStream", "println", "(Z)V")));
+  const PS = "java/lang/String", SBd = "java/lang/StringBuilder";
+
+  o.getstaticOut(); o.ldcString("AbC"); callV(PS, "toLowerCase", "()Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); o.ldcString("AbC"); callV(PS, "toUpperCase", "()Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); o.ldcString("hello"); o.ldcString("ll"); callV(PS, "indexOf", "(Ljava/lang/String;)I"); o.printlnInt();
+  o.getstaticOut(); o.ldcString("hello"); o.ldcString("l"); callV(PS, "lastIndexOf", "(Ljava/lang/String;)I"); o.printlnInt();
+  o.getstaticOut(); o.ldcString("hello"); bipush(108); a.op(0x06); callV(PS, "indexOf", "(II)I"); o.printlnInt();
+  o.getstaticOut(); o.ldcString("hello"); o.ldcString("HELLO"); callV(PS, "equalsIgnoreCase", "(Ljava/lang/String;)Z"); pBool();
+  o.getstaticOut(); o.ldcString("a-b"); bipush(45); bipush(43); callV(PS, "replace", "(CC)Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); o.ldcString("hello"); o.ldcString("l"); o.ldcString("L"); callV(PS, "replace", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); o.ldcString("ab"); a.op(0x06); callV(PS, "repeat", "(I)Ljava/lang/String;"); o.printlnString();
+  o.ldcString("a,b,c"); o.ldcString(","); callV(PS, "split", "(Ljava/lang/String;)[Ljava/lang/String;"); a.op(0x4c); // astore_1
+  o.getstaticOut(); a.op(0x2b, 0xbe); o.printlnInt(); // aload_1 arraylength -> 3
+  o.getstaticOut(); a.op(0x2b, 0x04, 0x32); o.printlnString(); // aload_1 iconst_1 aaload -> b
+  o.getstaticOut(); o.ldcString("Test"); callV(PS, "toCharArray", "()[C"); a.op(0x05, 0x34); o.printlnInt(); // iconst_2 caload -> 115
+  o.getstaticOut(); a.op(0x05, 0xbc, 0x05); a.op(0x59, 0x03, 0x10, 104, 0x55); a.op(0x59, 0x04, 0x10, 105, 0x55);
+  callS(PS, "valueOf", "([C)Ljava/lang/String;"); o.printlnString(); // hi
+  o.newObj(SBd); a.op(0x59); o.ldcString("xyz"); callSpec(SBd, "<init>", "(Ljava/lang/String;)V"); a.op(0x4c); // astore_1
+  o.getstaticOut();
+  a.op(0x2b); callV(SBd, "reverse", "()Ljava/lang/StringBuilder;");
+  a.op(0x03, 0x04); callV(SBd, "delete", "(II)Ljava/lang/StringBuilder;");
+  a.op(0x04); o.ldcString("A"); callV(SBd, "insert", "(ILjava/lang/String;)Ljava/lang/StringBuilder;");
+  a.op(0x04, 0xbc, 0x05); a.op(0x59, 0x03, 0x10, 33, 0x55);
+  callV(SBd, "append", "([C)Ljava/lang/StringBuilder;");
+  callV(SBd, "toString", "()Ljava/lang/String;"); o.printlnString(); // yAx!
+  o.getstaticOut(); a.op(0x2b, 0x04, 0x06); callV(SBd, "substring", "(II)Ljava/lang/String;"); o.printlnString(); // Ax
+  a.op(0x2b, 0x05); callV(SBd, "setLength", "(I)V");
+  o.getstaticOut(); a.op(0x2b); callV(SBd, "toString", "()Ljava/lang/String;"); o.printlnString(); // yA
+  o.getstaticOut(); o.ldcDouble(0.0); callS("java/lang/Math", "sin", "(D)D"); o.printlnDouble();
+  o.getstaticOut(); o.ldcDouble(0.0); callS("java/lang/Math", "cos", "(D)D"); o.printlnDouble();
+  o.getstaticOut(); o.ldcDouble(2.0); callS("java/lang/Math", "sqrt", "(D)D"); o.printlnDouble();
+  o.getstaticOut(); o.ldcDouble(1.0); o.ldcDouble(1.0); callS("java/lang/Math", "atan2", "(DD)D"); o.printlnDouble();
+  o.getstaticOut(); o.ldcDouble(1.0); callS("java/lang/Math", "exp", "(D)D"); o.printlnDouble();
+  o.getstaticOut(); bipush(-7); a.op(0x05); callS("java/lang/Math", "floorDiv", "(II)I"); o.printlnInt();
+  o.getstaticOut(); bipush(-7); a.op(0x05); callS("java/lang/Math", "floorMod", "(II)I"); o.printlnInt();
+  o.getstaticOut(); bipush(7); a.op(0x05); callS("java/lang/Math", "ceilDiv", "(II)I"); o.printlnInt();
+  o.getstaticOut(); o.ldcDouble(2.5); callS("java/lang/Math", "rint", "(D)D"); o.printlnDouble();
+  o.getstaticOut(); sipush(255); bipush(16); callS("java/lang/Integer", "toString", "(II)Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); sipush(255); callS("java/lang/Integer", "toHexString", "(I)Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); o.ldcString("ff"); bipush(16); callS("java/lang/Integer", "parseInt", "(Ljava/lang/String;I)I"); o.printlnInt();
+  o.getstaticOut(); bipush(7); callS("java/lang/Integer", "bitCount", "(I)I"); o.printlnInt();
+  o.getstaticOut(); bipush(-5); callS("java/lang/Integer", "signum", "(I)I"); o.printlnInt();
+  o.getstaticOut(); bipush(16); callS("java/lang/Integer", "numberOfLeadingZeros", "(I)I"); o.printlnInt();
+  o.getstaticOut(); bipush(16); callS("java/lang/Integer", "numberOfTrailingZeros", "(I)I"); o.printlnInt();
+  o.getstaticOut(); o.ldcLong(255); bipush(16); callS("java/lang/Long", "toString", "(JI)Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); o.ldcString("101"); a.op(0x05); callS("java/lang/Long", "parseLong", "(Ljava/lang/String;I)J"); o.printlnLong();
+  o.getstaticOut(); o.ldcLong(255); callS("java/lang/Long", "bitCount", "(J)I"); o.printlnInt();
+  o.getstaticOut(); bipush(55); callS("java/lang/Character", "isDigit", "(C)Z"); pBool();
+  o.getstaticOut(); bipush(120); callS("java/lang/Character", "isLetter", "(C)Z"); pBool();
+  o.getstaticOut(); bipush(97); callS("java/lang/Character", "toUpperCase", "(C)C"); o.printlnInt();
+  o.getstaticOut(); o.ldcString("2.5"); callS("java/lang/Float", "parseFloat", "(Ljava/lang/String;)F"); a.op(0x8d); o.printlnDouble();
+  o.getstaticOut(); o.ldcString("true"); callS("java/lang/Boolean", "parseBoolean", "(Ljava/lang/String;)Z"); pBool();
+
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 6, maxLocals: 2 };
+  const cls = buildClass({ cp, name: "ClassLibDemo", methods: [main, defaultCtor(cp, "ClassLibDemo")] });
+  write("classlib.jar", jar({ "ClassLibDemo.class": cls }, "ClassLibDemo"));
+}
+
+// ---- 11. trycatch.jar (exception-handling subset; major 49 = no StackMapTable) -
+{
+  const cp = new CP();
+  const bipush = (asm) => (v) => asm.op(0x10, v & 0xff);
+
+  // static int div(int a, int b) { try { return a / b; } catch (ArithmeticException e) { return -1; } }
+  const da = new Asm(cp);
+  da.op(0x1a, 0x1b, 0x6c, 0xac); // iload_0 iload_1 idiv ireturn   (offsets 0..3)
+  da.op(0x57, 0x02, 0xac);       // pop iconst_m1 ireturn          (handler at 4)
+  const div = {
+    name: "div", descriptor: "(II)I", access: 0x0009, code: da.build(),
+    exceptions: [{ start: 0, end: 4, handler: 4, catchType: cp.clazz("java/lang/ArithmeticException") }],
+    maxStack: 2, maxLocals: 2,
+  };
+
+  const b = new Asm(cp); const o = opsFor(cp, b); const bp = bipush(b);
+  const exTable = [];
+  // println(div(10, 2)) -> 5 ; println(div(1, 0)) -> -1 (caught inside div)
+  o.getstaticOut(); bp(10); b.op(0x05); b.op(0xb8, ...U2(cp.methodref("TryCatch", "div", "(II)I"))); o.printlnInt();
+  o.getstaticOut(); b.op(0x04, 0x03); b.op(0xb8, ...U2(cp.methodref("TryCatch", "div", "(II)I"))); o.printlnInt();
+  // int[] a = new int[2]; (local 1)
+  bp(2); b.op(0xbc, 0x0a); b.op(0x4c); // bipush 2 newarray int astore_1
+  const t1s = b.at();
+  b.op(0x2b); bp(5); bp(7); b.op(0x4f); // aload_1 bipush5 bipush7 iastore
+  b.branch(0xa7, "after1"); // goto
+  const h1 = b.at();
+  b.op(0x57); // pop
+  o.getstaticOut(); o.ldcString("caught-bounds"); o.printlnString();
+  b.label("after1");
+  exTable.push({ start: t1s, end: h1, handler: h1, catchType: cp.clazz("java/lang/ArrayIndexOutOfBoundsException") });
+  // try { System.out.println(((String) null).length()); } catch (NullPointerException e) { println }
+  const t2s = b.at();
+  o.getstaticOut(); b.op(0x01); // aconst_null
+  b.op(0xb6, ...U2(cp.methodref("java/lang/String", "length", "()I")));
+  o.printlnInt();
+  b.branch(0xa7, "after2");
+  const h2 = b.at();
+  b.op(0x57);
+  o.getstaticOut(); o.ldcString("caught-npe"); o.printlnString();
+  b.label("after2");
+  exTable.push({ start: t2s, end: h2, handler: h2, catchType: cp.clazz("java/lang/NullPointerException") });
+  // try { throw new RuntimeException(); } catch (Throwable e) { println(e.toString()); println(e.getMessage()); println("caught-rt"); }
+  const t3s = b.at();
+  o.newObj("java/lang/RuntimeException"); b.op(0x59); // dup
+  b.op(0xb7, ...U2(cp.methodref("java/lang/RuntimeException", "<init>", "()V")));
+  b.op(0xbf); // athrow (no fallthrough; handler is seeded from the table)
+  const h3 = b.at();
+  b.op(0x4d); // astore_2
+  o.getstaticOut(); b.op(0x2c); // aload_2
+  b.op(0xb6, ...U2(cp.methodref("java/lang/Throwable", "toString", "()Ljava/lang/String;")));
+  o.printlnString();
+  o.getstaticOut(); b.op(0x2c);
+  b.op(0xb6, ...U2(cp.methodref("java/lang/Throwable", "getMessage", "()Ljava/lang/String;")));
+  o.printlnString();
+  o.getstaticOut(); o.ldcString("caught-rt"); o.printlnString();
+  b.label("after3");
+  exTable.push({ start: t3s, end: h3, handler: h3, catchType: cp.clazz("java/lang/RuntimeException") });
+  o.getstaticOut(); o.ldcString("done"); o.printlnString();
+  b.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: b.build(), exceptions: exTable, maxStack: 4, maxLocals: 3 };
+  const cls = buildClass({ cp, name: "TryCatch", major: 49, methods: [main, div, defaultCtor(cp, "TryCatch")] });
+  write("trycatch.jar", jar({ "TryCatch.class": cls }, "TryCatch"));
+}
+
