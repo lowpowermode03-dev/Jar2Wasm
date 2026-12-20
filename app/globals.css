@@ -597,3 +597,18 @@ table.tbl tbody tr:hover td { background: var(--panel); }
   .stage .spin { animation-duration: 2.4s; }
   .btn, .dropzone, .stage-progress > div { transition: none; }
 }
+
+/* skip link — visible only on keyboard focus */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 50;
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 8px 14px;
+  border-radius: 0 0 var(--radius-sm) 0;
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus { left: 0; }

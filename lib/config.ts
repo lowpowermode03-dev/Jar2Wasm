@@ -82,3 +82,48 @@ export function parseConfig(json: string): { config: ConversionConfig; errors: s
     return { config: defaultConfig(), errors: [`Invalid JSON: ${err instanceof Error ? err.message : String(err)} — defaults applied.`] };
   }
 }
+
+export interface ConfigPreset {
+  id: string;
+  label: string;
+  desc: string;
+  config: ConversionConfig;
+}
+
+/** Named starting points. "lenient" stays inside the hard caps — the caps
+ *  are the product's safety ceiling, presets can't exceed them. */
+export const CONFIG_PRESETS: ConfigPreset[] = [
+  {
+    id: "strict",
+    label: "Strict",
+    desc: "Tighter limits for untrusted archives: half the default totals and a low compression-ratio ceiling.",
+    config: normalizeConfig({
+      limits: {
+        ...DEFAULT_LIMITS,
+        maxTotalUncompressed: 64 * 1024 * 1024,
+        maxEntryUncompressed: 32 * 1024 * 1024,
+        maxCompressionRatio: 50,
+      },
+    }).config,
+  },
+  {
+    id: "default",
+    label: "Default",
+    desc: "The shipped defaults: 256 MiB total, 128 MiB/entry, 200× ratio, 128 MiB upload.",
+    config: defaultConfig(),
+  },
+  {
+    id: "lenient",
+    label: "Lenient (your own files)",
+    desc: "For large archives you produced yourself: raised ceilings, still clamped to the hard browser caps.",
+    config: normalizeConfig({
+      limits: {
+        ...DEFAULT_LIMITS,
+        maxTotalUncompressed: 768 * 1024 * 1024,
+        maxEntryUncompressed: 256 * 1024 * 1024,
+        maxCompressionRatio: 1000,
+        maxArchiveBytes: 256 * 1024 * 1024,
+      },
+    }).config,
+  },
+];

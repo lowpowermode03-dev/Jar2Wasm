@@ -1,3 +1,5 @@
+import { buildInfo } from "@/lib/backends";
+
 export const metadata = { title: "About — Jar2Wasm" };
 
 export default function AboutPage() {
@@ -8,6 +10,10 @@ export default function AboutPage() {
         Jar2Wasm is a browser-based engineering tool that converts Java <span className="mono">.jar</span> files and
         supported <span className="mono">.zip</span> packages into runnable WebAssembly-powered web applications —
         entirely on your machine, with no uploads, accounts, or paid APIs.
+      </p>
+
+      <p className="small muted mono">
+        Jar2Wasm {buildInfo().jar2wasm} · translator {buildInfo().translator} · TeaVM: {buildInfo().teavm}
       </p>
 
       <h2>What it does</h2>

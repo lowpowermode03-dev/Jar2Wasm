@@ -1,12 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { loadHistory, clearHistory, type HistoryEntry } from "@/lib/store";
+import { loadHistory, clearHistory, deleteHistoryEntry, importHistory, type HistoryEntry } from "@/lib/store";
 import { formatBytes } from "@/lib/zipinspect";
+
+type StatusFilter = "all" | "success" | "failed";
 
 export default function HistoryPage() {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [strategyFilter, setStrategyFilter] = useState<string>("all");
+  const [note, setNote] = useState<string | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(() => setEntries(loadHistory()), []);
   useEffect(() => { refresh(); }, [refresh]);
@@ -29,6 +36,15 @@ export default function HistoryPage() {
     };
   }, [entries]);
 
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries.filter((e) =>
+      (statusFilter === "all" || e.status === statusFilter) &&
+      (strategyFilter === "all" || e.strategy === strategyFilter) &&
+      (!q || e.fileName.toLowerCase().includes(q)),
+    );
+  }, [entries, query, statusFilter, strategyFilter]);
+
   const exportJson = useCallback(() => {
     const blob = new Blob([JSON.stringify(entries, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -40,6 +56,25 @@ export default function HistoryPage() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }, [entries]);
+
+  const importJson = useCallback(async (f: File) => {
+    setNote(null);
+    try {
+      const parsed: unknown = JSON.parse(await f.text());
+      const added = importHistory(parsed);
+      refresh();
+      setNote(added > 0
+        ? `Imported ${added} new entr${added === 1 ? "y" : "ies"} (duplicates skipped).`
+        : "Nothing new imported — the file contained no valid, unrecognized entries.");
+    } catch {
+      setNote("Import failed: not a valid history JSON file.");
+    }
+  }, [refresh]);
+
+  const removeOne = useCallback((id: string) => {
+    deleteHistoryEntry(id);
+    refresh();
+  }, [refresh]);
 
   return (
     <div>
@@ -66,10 +101,41 @@ export default function HistoryPage() {
             <div className="stat"><span className="stat-v">{Object.entries(stats.byStrategy).map(([k, v]) => `${k}×${v}`).join(" · ") || "—"}</span><span className="stat-l">by strategy</span></div>
           </div>
 
+          {note && <div className="banner banner-info">{note}</div>}
+
           <div className="toolbar">
-            <span className="muted small">{entries.length} entr{entries.length === 1 ? "y" : "ies"}</span>
+            <input
+              className="txt mono"
+              type="search"
+              placeholder="Filter by filename…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Filter history by filename"
+              style={{ minWidth: 200 }}
+            />
+            <select className="txt" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} aria-label="Filter by outcome">
+              <option value="all">All outcomes</option>
+              <option value="success">Success</option>
+              <option value="failed">Failed</option>
+            </select>
+            <select className="txt" value={strategyFilter} onChange={(e) => setStrategyFilter(e.target.value)} aria-label="Filter by strategy">
+              <option value="all">All strategies</option>
+              {Object.keys(stats.byStrategy).sort().map((s) => <option key={s} value={s}>Strategy {s}</option>)}
+            </select>
             <span className="spacer" />
             <button type="button" className="btn btn-sm" onClick={exportJson}>Export JSON</button>
+            <button type="button" className="btn btn-sm" onClick={() => importRef.current?.click()}>Import JSON</button>
+            <input
+              ref={importRef}
+              type="file"
+              accept="application/json,.json"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void importJson(f);
+                e.target.value = "";
+              }}
+            />
             <button
               type="button"
               className="btn btn-sm btn-danger"
@@ -77,6 +143,9 @@ export default function HistoryPage() {
             >
               Clear history
             </button>
+          </div>
+          <div className="small faint" style={{ marginBottom: 8 }}>
+            Showing {filtered.length} of {entries.length} entr{entries.length === 1 ? "y" : "ies"}
           </div>
           <div className="card" style={{ padding: 0, overflow: "hidden" }}>
             <table className="tbl">
@@ -91,10 +160,11 @@ export default function HistoryPage() {
                   <th>Duration</th>
                   <th>When</th>
                   <th>Detail</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
-                {entries.map((e) => (
+                {filtered.map((e) => (
                   <tr key={e.id}>
                     <td className="mono" style={{ fontWeight: 600 }}>{e.fileName}</td>
                     <td className="small muted">{formatBytes(e.fileSize)}</td>
@@ -111,8 +181,16 @@ export default function HistoryPage() {
                     <td className="small muted">{e.durationMs} ms</td>
                     <td className="small muted">{new Date(e.at).toLocaleString()}</td>
                     <td className="small muted">{e.detail}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <button type="button" className="btn btn-sm btn-danger" onClick={() => removeOne(e.id)} aria-label={`Delete history entry for ${e.fileName}`}>
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 ))}
+                {filtered.length === 0 && (
+                  <tr><td colSpan={10} className="muted small">No entries match the current filters.</td></tr>
+                )}
               </tbody>
             </table>
           </div>

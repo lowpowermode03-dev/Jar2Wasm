@@ -24,6 +24,49 @@ export default function ComparePage() {
     return compareSummaries(a.summary, b.summary);
   }, [a.summary, b.summary]);
 
+  const swap = () => { setA(b); setB(a); };
+
+  const saveBlob = (name: string, blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const el = document.createElement("a");
+    el.href = url;
+    el.download = name;
+    document.body.appendChild(el);
+    el.click();
+    el.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const exportDiff = (kind: "json" | "md") => {
+    if (!diff || !a.summary || !b.summary) return;
+    const stem = `${a.summary.fileName.replace(/\.(jar|zip)$/i, "")}-vs-${b.summary.fileName.replace(/\.(jar|zip)$/i, "")}`;
+    if (kind === "json") {
+      saveBlob(`${stem}-diff.json`, new Blob([JSON.stringify({ a: a.summary, b: b.summary, diff }, null, 2)], { type: "application/json" }));
+    } else {
+      const L: string[] = [`# Archive diff — ${a.summary.fileName} → ${b.summary.fileName}`, ""];
+      const sec = (t: string, xs: string[]) => { if (xs.length) { L.push(`## ${t} (${xs.length})`, "", ...xs.map((x) => `- ${x}`), ""); } };
+      sec("Classes added in B", diff.classesAdded);
+      sec("Classes removed in B", diff.classesRemoved);
+      sec("Resources added in B", diff.resourcesAdded);
+      sec("Resources removed in B", diff.resourcesRemoved);
+      sec("Sources added in B", diff.sourcesAdded);
+      sec("Sources removed in B", diff.sourcesRemoved);
+      sec("Native libraries added in B", diff.nativeAdded);
+      sec("Native libraries removed in B", diff.nativeRemoved);
+      sec("Dependencies added in B", diff.depsAdded.map((d) => `${d.name}${d.version ? "@" + d.version : ""}`));
+      sec("Dependencies removed in B", diff.depsRemoved.map((d) => `${d.name}${d.version ? "@" + d.version : ""}`));
+      if (diff.depsVersionChanged.length) {
+        L.push(`## Dependency version changes`, "", ...diff.depsVersionChanged.map((d) => `- ${d.name}: ${d.a ?? "—"} → ${d.b ?? "—"}`), "");
+      }
+      if (diff.metadata.length) {
+        L.push(`## Metadata changes`, "", ...diff.metadata.map((m) => `- ${m.field}: ${m.a || "—"} → ${m.b || "—"}`), "");
+      }
+      if (L.length <= 3) L.push("No differences found.", "");
+      L.push("Generated locally by Jar2Wasm.");
+      saveBlob(`${stem}-diff.md`, new Blob([L.join("\n")], { type: "text/markdown" }));
+    }
+  };
+
   const analyze = async (which: "a" | "b", name: string, bytes: Uint8Array) => {
     const set = which === "a" ? setA : setB;
     set({ name, summary: null, error: null, busy: true });
@@ -98,7 +141,13 @@ export default function ComparePage() {
 
       {a.summary && b.summary && diff && (
         <div className="card" style={{ marginTop: 16 }}>
-          <h2 style={{ marginTop: 0 }}>Diff — A → B</h2>
+          <div className="toolbar" style={{ marginBottom: 6 }}>
+            <h2 style={{ margin: 0, fontSize: 16 }}>Diff — A → B</h2>
+            <span className="spacer" />
+            <button type="button" className="btn btn-sm" onClick={swap}>Swap A/B</button>
+            <button type="button" className="btn btn-sm" onClick={() => exportDiff("json")}>Export JSON</button>
+            <button type="button" className="btn btn-sm" onClick={() => exportDiff("md")}>Export Markdown</button>
+          </div>
           <ComparePanel a={a.summary} b={b.summary} diff={diff} />
         </div>
       )}

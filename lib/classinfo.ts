@@ -7,7 +7,8 @@
 // invokedynamic usage. This backs the "bytecode instruction analysis"
 // panel: what the package contains vs what the selected backend accepts.
 
-import type { ClassFile } from "./classfile";
+import { cpStringValue, type ClassFile } from "./classfile";
+import { buildDependencyGraph } from "./depgraph";
 
 export function accessWords(access: number): string[] {
   const words: string[] = [];
@@ -141,4 +142,67 @@ export function instructionInventory(classes: Map<string, ClassFile>): Instructi
     invokedynamicCount: indy,
     nativeMethodCount: natives,
   };
+}
+
+/** Classes declaring a static main([Ljava/lang/String;)V — runnable entry
+ *  candidates independent of the manifest. */
+export function entryCandidates(classes: Map<string, ClassFile>): string[] {
+  const out: string[] = [];
+  for (const [name, cf] of classes) {
+    const hasMain = cf.methods.some(
+      (m) => m.name === "main" && m.descriptor === "([Ljava/lang/String;)V" && (m.access & 0x0008) !== 0,
+    );
+    if (hasMain) out.push(name);
+  }
+  return out.sort();
+}
+
+/** Distinct String constant values across all constant pools (tag 8),
+ *  in first-seen order. These are the literals the program carries. */
+export function stringConstants(classes: Map<string, ClassFile>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const cf of classes.values()) {
+    for (let i = 1; i < cf.cp.length; i++) {
+      const e = cf.cp[i];
+      if (e && e.tag === 8) {
+        try {
+          const v = cpStringValue(cf, i);
+          if (!seen.has(v)) { seen.add(v); out.push(v); }
+        } catch { /* dangling CP entry */ }
+      }
+    }
+  }
+  return out;
+}
+
+/** Internal classes not reachable from the given roots through internal
+ *  reference edges (constant-pool class/method/field refs). Reachability is
+ *  approximate — reflection would hide edges — but it reliably surfaces
+ *  dead weight like unused library classes bundled in the JAR. */
+export function unreachableInternalClasses(
+  classes: Map<string, ClassFile>,
+  roots: Iterable<string>,
+): string[] {
+  const graph = buildDependencyGraph(classes, { maxNodes: Number.MAX_SAFE_INTEGER });
+  const internal = new Set(classes.keys());
+  const adj = new Map<string, Set<string>>();
+  for (const e of graph.edges) {
+    if (!internal.has(e.from) || !internal.has(e.to)) continue;
+    let set = adj.get(e.from);
+    if (!set) { set = new Set(); adj.set(e.from, set); }
+    set.add(e.to);
+  }
+  const reached = new Set<string>();
+  const queue: string[] = [];
+  for (const r of roots) {
+    if (internal.has(r) && !reached.has(r)) { reached.add(r); queue.push(r); }
+  }
+  while (queue.length) {
+    const cur = queue.pop()!;
+    for (const nxt of adj.get(cur) ?? []) {
+      if (!reached.has(nxt)) { reached.add(nxt); queue.push(nxt); }
+    }
+  }
+  return [...internal].filter((n) => !reached.has(n)).sort();
 }

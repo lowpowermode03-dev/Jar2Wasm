@@ -16,7 +16,18 @@ export default function DocsPage() {
         hard limits are. Everything on this page describes behavior that is implemented and tested — not aspirations.
       </p>
 
-      <h2>The 12-stage conversion pipeline</h2>
+      <p className="small muted">
+        <strong>Contents:</strong>{" "}
+        <a href="#pipeline">Pipeline</a> · <a href="#strategies">Strategies</a> ·{" "}
+        <a href="#supported-surface">Supported surface</a> · <a href="#security-model">Security model</a> ·{" "}
+        <a href="#output-layout">Output layout</a> · <a href="#runtime-model">Runtime & memory</a> ·{" "}
+        <a href="#backends">Backends</a> · <a href="#api-database">API database</a> ·{" "}
+        <a href="#verification">Verification</a> · <a href="#configuration">Configuration</a> ·{" "}
+        <a href="#browser-runtime">Browser runtime</a> · <a href="#sample-laboratory">Samples</a> ·{" "}
+        <a href="/features">Feature index</a>
+      </p>
+
+      <h2 id="pipeline">The 12-stage conversion pipeline</h2>
       <p>
         Every conversion runs the same pipeline in your browser tab. Progress shown in the UI is stage completion —
         a stage is only marked done when its work has finished, and the translation stage reports real per-module
@@ -37,7 +48,7 @@ export default function DocsPage() {
         <li><strong>Result verification</strong> — the produced ZIP is re-opened; generated modules are re-validated.</li>
       </ol>
 
-      <h2>Conversion strategies</h2>
+      <h2 id="strategies">Conversion strategies</h2>
       <h3>A · JVM inside WebAssembly</h3>
       <p>
         The conceptually complete route for arbitrary JVM applications: compile a JVM to WebAssembly and run the JAR on
@@ -67,7 +78,7 @@ export default function DocsPage() {
         original sources preserved under <span className="mono">assets/</span>. Strategy D produces no executable.
       </p>
 
-      <h2>Supported Java surface (strategy B)</h2>
+      <h2 id="supported-surface">Supported Java surface (strategy B)</h2>
       <p>
         Console-style applications over a whitelisted JDK surface are the target: <code>System.out/err</code> printing of
         all primitive types and strings, <code>String</code> operations (concat via <code>invokedynamic</code>{" "}
@@ -95,7 +106,7 @@ export default function DocsPage() {
         <li>hash-bucket iteration order: <code>HashMap</code>/<code>HashSet</code> iterate in insertion order here, not JDK bucket order.</li>
       </ul>
 
-      <h2>Security model &amp; limits</h2>
+      <h2 id="security-model">Security model &amp; limits</h2>
       <p>
         Everything runs in the browser: there is no server-side compilation or execution of uploaded code, and no server
         secrets exist to leak. Extracted code only ever runs inside a Web Worker (translated modules) or a sandboxed
@@ -108,7 +119,7 @@ export default function DocsPage() {
         <li>path traversal (ZIP-Slip), absolute paths, duplicate entries, symlinks and encrypted entries are rejected.</li>
       </ul>
 
-      <h2>Output project layout</h2>
+      <h2 id="output-layout">Output project layout</h2>
       <p>
         <span className="mono">index.html</span> · <span className="mono">package.json</span> ·{" "}
         <span className="mono">README.md</span> · <span className="mono">runtime/runtime.js</span> ·{" "}
@@ -119,7 +130,7 @@ export default function DocsPage() {
         <span className="mono">MIGRATION_PLAN.md</span> for strategy D. Serve the folder with any static file server.
       </p>
 
-      <h2>Runtime &amp; memory model</h2>
+      <h2 id="runtime-model">Runtime &amp; memory model</h2>
       <p>
         Translated modules export <span className="mono">memory</span>, <span className="mono">run</span> and{" "}
         <span className="mono">main</span>. Call frames live in a dedicated stack region below the heap; the heap grows
@@ -129,7 +140,7 @@ export default function DocsPage() {
         surfaced as such.
       </p>
 
-      <h2>Backends</h2>
+      <h2 id="backends">Backends</h2>
       <p>
         Five backends are registered. Three run in this browser build; two are assessed for every package but are
         honestly unavailable here because they require a JVM, which cannot execute inside a browser tab and is not
@@ -155,7 +166,7 @@ export default function DocsPage() {
         backend validates and repackages it. Nothing is faked in between.
       </p>
 
-      <h2>API compatibility database</h2>
+      <h2 id="api-database">API compatibility database</h2>
       <p>
         The <span className="mono">Inspector → API surface</span> tab classifies every constant-pool class reference
         through this database (longest-prefix match). “Translated” = bytecode emitted directly; “hosted” = implemented
@@ -177,7 +188,7 @@ export default function DocsPage() {
         </tbody>
       </table>
 
-      <h2>Verification center</h2>
+      <h2 id="verification">Verification center</h2>
       <p>
         Producing a file is not success. After ZIP generation the pipeline re-opens the artifact and checks it:
         archive integrity (two independent ZIP readers), report presence, WASM presence and validity (module
@@ -187,7 +198,7 @@ export default function DocsPage() {
         <span className="mono">diagnostics/compatibility-report.json</span>.
       </p>
 
-      <h2>Configuration &amp; security limits</h2>
+      <h2 id="configuration">Configuration &amp; security limits</h2>
       <p>
         The Converter&apos;s <strong>Conversion settings</strong> panel adjusts archive limits and WASM memory pages.
         Values are clamped to hard browser caps and every adjustment is reported in the panel; importing a config
@@ -204,7 +215,7 @@ export default function DocsPage() {
         hostile inner JAR cannot smuggle entries past the outer checks.
       </p>
 
-      <h2>Browser runtime</h2>
+      <h2 id="browser-runtime">Browser runtime</h2>
       <ul>
         <li><strong>Isolation:</strong> translated modules run in a dedicated Web Worker; Stop terminates the worker outright. Strategy C HTML runs in a sandboxed iframe.</li>
         <li><strong>Console:</strong> stdout/stderr stream back over <code>postMessage</code> with an error inspector line for traps and host failures.</li>
@@ -213,7 +224,7 @@ export default function DocsPage() {
         <li><strong>Display:</strong> preview sizes are adjustable, with a fullscreen mode; the downloadable project is a plain static site you can restyle freely.</li>
       </ul>
 
-      <h2>Sample laboratory</h2>
+      <h2 id="sample-laboratory">Sample laboratory</h2>
       <p>
         Every fixture below is generated by <span className="mono">scripts/make-samples.mjs</span> (hand-assembled
         bytecode, cross-checked against a real JVM during development) and exercised by the automated test suite.

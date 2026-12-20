@@ -289,3 +289,37 @@ export function formatBytes(n: number): string {
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MiB`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
 }
+
+/** Shannon entropy of a byte string in bits/byte (0 = constant, 8 = random).
+ *  Packed/encrypted payloads sit near 8; ordinary code/text far below. */
+export function shannonEntropy(bytes: Uint8Array): number {
+  if (bytes.length === 0) return 0;
+  const counts = new Uint32Array(256);
+  for (const b of bytes) counts[b]++;
+  let h = 0;
+  const n = bytes.length;
+  for (const c of counts) {
+    if (c === 0) continue;
+    const p = c / n;
+    h -= p * Math.log2(p);
+  }
+  return h;
+}
+
+/** Entries whose compression looks anomalous (very high ratio, or data
+ *  stored with a zero compressed size). These are the archive-bomb and
+ *  disguised-payload shapes worth eyeballing in the inspector. */
+export function suspiciousRatioEntries(
+  entries: ZipEntryInfo[],
+  ratioThreshold = 50,
+): { name: string; ratio: number; uncompressedSize: number }[] {
+  const out: { name: string; ratio: number; uncompressedSize: number }[] = [];
+  for (const e of entries) {
+    if (e.isDirectory || e.uncompressedSize === 0) continue;
+    const ratio = e.compressedSize === 0 ? Infinity : e.uncompressedSize / e.compressedSize;
+    if (ratio > ratioThreshold) {
+      out.push({ name: e.name, ratio, uncompressedSize: e.uncompressedSize });
+    }
+  }
+  return out.sort((x, y) => y.ratio - x.ratio);
+}

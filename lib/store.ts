@@ -46,6 +46,42 @@ export function addHistory(entry: Omit<HistoryEntry, "id" | "at">): HistoryEntry
   return full;
 }
 
+/** Remove one history entry by id (no-op if absent). */
+export function deleteHistoryEntry(id: string): void {
+  try {
+    const raw = window.localStorage.getItem(HISTORY_KEY);
+    if (!raw) return;
+    const list = JSON.parse(raw) as HistoryEntry[];
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(list.filter((e) => e.id !== id)));
+  } catch { /* storage unavailable */ }
+}
+
+/** Merge imported entries (e.g. an exported history JSON from another
+ *  browser/profile). Duplicates by id are skipped; newest win on order.
+ *  Returns how many were actually added. Malformed input adds nothing. */
+export function importHistory(incoming: unknown): number {
+  if (!Array.isArray(incoming)) return 0;
+  const valid = incoming.filter(
+    (e): e is HistoryEntry =>
+      !!e && typeof e === "object" &&
+      typeof (e as HistoryEntry).id === "string" &&
+      typeof (e as HistoryEntry).fileName === "string" &&
+      typeof (e as HistoryEntry).at === "string",
+  );
+  if (!valid.length) return 0;
+  const current = loadHistory();
+  const seen = new Set(current.map((e) => e.id));
+  const added = valid.filter((e) => !seen.has(e.id));
+  if (!added.length) return 0;
+  const merged = [...added, ...current]
+    .sort((a, b) => (a.at < b.at ? 1 : -1))
+    .slice(0, 200);
+  try {
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(merged));
+  } catch { return 0; }
+  return added.length;
+}
+
 export function clearHistory(): void {
   try {
     localStorage.removeItem(HISTORY_KEY);
@@ -70,6 +106,8 @@ export interface StoredProject {
   strategy: "B" | "C" | "D";
   zip: Uint8Array;
   fileCount: number;
+  /** ZIP size in bytes, recorded at save time (older projects may lack it). */
+  zipSize?: number;
 }
 
 const DB_NAME = "jar2wasm";

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
-  defaultConfig, serializeConfig, parseConfig, normalizeConfig, HARD_CAPS,
+  defaultConfig, serializeConfig, parseConfig, normalizeConfig, HARD_CAPS, CONFIG_PRESETS,
   type ConversionConfig,
 } from "@/lib/config";
 import { DEFAULT_LIMITS, formatBytes, type SecurityLimits } from "@/lib/zipinspect";
@@ -113,12 +113,33 @@ export function ConfigPanel({ config, onChange }: Props) {
             </div>
           </div>
 
+          <div className="toolbar" style={{ marginTop: 4, marginBottom: 10 }}>
+            <span className="small muted">Presets:</span>
+            {CONFIG_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="btn btn-sm"
+                title={preset.desc}
+                onClick={() => { onChange(preset.config, []); setErrors([]); }}
+              >
+                {preset.label}
+              </button>
+            ))}
+            <span className="small faint">Strict for untrusted archives; Lenient only for files you produced yourself.</span>
+          </div>
+
           {errors.length > 0 && (
             <div className="banner banner-info" style={{ marginTop: 12, marginBottom: 0 }}>
               <strong>Adjustments applied:</strong>{" "}
               {errors.join(" ")}
             </div>
           )}
+
+          <details style={{ marginTop: 12 }}>
+            <summary className="small muted" style={{ cursor: "pointer" }}>Effective configuration JSON (what will be applied)</summary>
+            <pre className="mono small" style={{ whiteSpace: "pre", background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 4, padding: 12, overflow: "auto", marginTop: 8 }}>{serializeConfig(config)}</pre>
+          </details>
 
           <div className="toolbar" style={{ marginTop: 14, marginBottom: 0 }}>
             <button type="button" className="btn btn-sm" onClick={exportConfig}>Export config JSON</button>
