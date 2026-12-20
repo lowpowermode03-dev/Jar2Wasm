@@ -689,4 +689,338 @@ write("invalid.jar", strToU8("this is not a zip archive at all"));
   const cls = buildClass({ cp, name: "TryCatch", major: 49, methods: [main, div, defaultCtor(cp, "TryCatch")] });
   write("trycatch.jar", jar({ "TryCatch.class": cls }, "TryCatch"));
 }
+// ---- 12. collections.jar (TeaVM-level classlib surface; major 49) --------------
+// One static helper per area: the pre-50 inference verifier merges register
+// types method-wide, so each helper keeps its own locals.
+{
+  const cp = new CP();
+  const AL = "java/util/ArrayList", LL = "java/util/LinkedList", HM = "java/util/HashMap";
+  const HS = "java/util/HashSet", LHS = "java/util/LinkedHashSet", BI = "java/math/BigInteger";
+  const BAOS = "java/io/ByteArrayOutputStream", BAIS = "java/io/ByteArrayInputStream";
+  const SW = "java/io/StringWriter", SR = "java/io/StringReader", BR = "java/io/BufferedReader";
+  const PW = "java/io/PrintWriter", OPT = "java/util/Optional", RND = "java/util/Random";
+  const mk = (a) => {
+    const o = opsFor(cp, a);
+    const virt = (own, n, d) => o.invokeVirtual(own, n, d);
+    const stat = (own, n, d) => o.invokeStatic(own, n, d);
+    const spec = (own, n, d) => o.invokeSpecial(own, n, d);
+    const iface = (own, n, d, c) => o.invokeInterface(own, n, d, c);
+    const bipush = (v) => a.op(0x10, v & 0xff);
+    const ipush = (v) => { if (v >= -1 && v <= 5) a.op(0x03 + v); else if (v >= -128 && v <= 127) bipush(v); else o.ldcInt(v); };
+    const aload = (n) => { if (n <= 3) a.op(0x2a + n); else a.op(0x19, n); };
+    const astore = (n) => { if (n <= 3) a.op(0x4b + n); else a.op(0x3a, n); };
+    const pop = () => a.op(0x57);
+    const boxInt = () => stat("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;");
+    const unbox = () => virt("java/lang/Integer", "intValue", "()I");
+    const castInt = () => a.op(0xc0, ...U2(cp.clazz("java/lang/Integer")));
+    const castStr = () => a.op(0xc0, ...U2(cp.clazz("java/lang/String")));
+    const newInit = (c, d) => { o.newObj(c); a.op(0x59); spec(c, "<init>", d); };
+    const getstatic = (own, n, d) => a.op(0xb2, ...U2(cp.fieldref(own, n, d)));
+    const pObj = () => virt("java/io/PrintStream", "println", "(Ljava/lang/Object;)V");
+    const pBool = () => virt("java/io/PrintStream", "println", "(Z)V");
+    const addStr = (own, slot, str) => { aload(slot); o.ldcString(str); virt(own, "add", "(Ljava/lang/Object;)Z"); pop(); };
+    const seededRandom = (slot, seed) => { o.newObj(RND); a.op(0x59); o.ldcLong(seed); spec(RND, "<init>", "(J)V"); astore(slot); };
+    const makeInts = (slot, vals) => { ipush(vals.length); a.op(0xbc, 0x0a); astore(slot); vals.forEach((v, idx) => { aload(slot); ipush(idx); ipush(v); a.op(0x4f); }); };
+    return { a, o, virt, stat, spec, iface, bipush, ipush, aload, astore, pop, boxInt, unbox, castInt, castStr, newInit, getstatic, pObj, pBool, addStr, seededRandom, makeInts };
+  };
+  const method = (name, build, maxLocals = 6, exceptions) => {
+    const a = new Asm(cp); const h = mk(a);
+    build(h);
+    a.op(0xb1);
+    return { name, descriptor: "()V", access: 0x0009, code: a.build(), exceptions, maxStack: 8, maxLocals };
+  };
 
+  const listDemo = (() => {
+    const a = new Asm(cp); const h = mk(a); const { o } = h;
+    h.newInit(AL, "()V"); h.astore(1);
+    h.addStr(AL, 1, "banana"); h.addStr(AL, 1, "apple"); h.addStr(AL, 1, "cherry");
+    o.getstaticOut(); h.aload(1); h.pObj();
+    o.getstaticOut(); h.aload(1); h.virt(AL, "size", "()I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.ipush(1); h.virt(AL, "get", "(I)Ljava/lang/Object;"); h.castStr(); o.printlnString();
+    o.getstaticOut(); h.aload(1); o.ldcString("cherry"); h.virt(AL, "indexOf", "(Ljava/lang/Object;)I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); o.ldcString("apple"); h.virt(AL, "contains", "(Ljava/lang/Object;)Z"); h.pBool();
+    h.aload(1); h.stat("java/util/Collections", "sort", "(Ljava/util/List;)V");
+    h.aload(1); h.ipush(0); o.ldcString("apricot"); h.virt(AL, "add", "(ILjava/lang/Object;)V");
+    o.getstaticOut(); h.aload(1); h.pObj();
+    h.newInit(AL, "()V"); h.astore(2);
+    h.addStr(AL, 2, "apricot"); h.addStr(AL, 2, "apple"); h.addStr(AL, 2, "banana"); h.addStr(AL, 2, "cherry");
+    o.getstaticOut(); h.aload(1); h.aload(2); h.virt(AL, "equals", "(Ljava/lang/Object;)Z"); h.pBool();
+    o.getstaticOut(); h.aload(1); h.virt(AL, "hashCode", "()I"); o.printlnInt();
+    h.aload(1); o.ldcString("banana"); h.virt(AL, "remove", "(Ljava/lang/Object;)Z"); h.pop();
+    h.aload(1); h.virt(AL, "iterator", "()Ljava/util/Iterator;"); h.astore(3);
+    const loopOff = a.at(); a.label("IterLoop");
+    h.aload(3); h.iface("java/util/Iterator", "hasNext", "()Z", 1); a.branch(0x99, "IterDone");
+    o.getstaticOut(); h.aload(3); h.iface("java/util/Iterator", "next", "()Ljava/lang/Object;", 1); h.castStr(); o.printlnString();
+    a.branch(0xa7, "IterLoop");
+    const doneOff = a.at(); a.label("IterDone");
+    h.aload(1); h.virt(AL, "iterator", "()Ljava/util/Iterator;"); h.astore(3);
+    h.aload(3); h.iface("java/util/Iterator", "next", "()Ljava/lang/Object;", 1); h.pop();
+    h.aload(3); h.iface("java/util/Iterator", "remove", "()V", 1);
+    o.getstaticOut(); h.aload(1); h.pObj();
+    h.aload(1); h.ipush(1); h.virt(AL, "listIterator", "(I)Ljava/util/ListIterator;"); h.astore(4);
+    o.getstaticOut(); h.aload(4); h.iface("java/util/ListIterator", "nextIndex", "()I", 1); o.printlnInt();
+    o.getstaticOut(); h.aload(4); h.iface("java/util/ListIterator", "next", "()Ljava/lang/Object;", 1); h.castStr(); o.printlnString();
+    o.getstaticOut(); h.aload(4); h.iface("java/util/ListIterator", "previousIndex", "()I", 1); o.printlnInt();
+    h.aload(4); o.ldcString("fig"); h.iface("java/util/ListIterator", "set", "(Ljava/lang/Object;)V", 2);
+    o.getstaticOut(); h.aload(1); h.pObj();
+    o.getstaticOut(); h.aload(1); h.virt(AL, "toArray", "()[Ljava/lang/Object;"); h.stat("java/util/Arrays", "toString", "([Ljava/lang/Object;)Ljava/lang/String;"); o.printlnString();
+    o.getstaticOut(); h.aload(1); h.ipush(0); h.ipush(1); h.virt(AL, "subList", "(II)Ljava/util/List;"); h.pObj();
+    a.op(0xb1);
+    const loopLocals = ["top", "Ljava/util/ArrayList;", "Ljava/util/ArrayList;", "Ljava/util/Iterator;"];
+    return {
+      name: "listDemo", descriptor: "()V", access: 0x0009, code: a.build(), maxStack: 8, maxLocals: 5,
+      stackMap: [
+        { offset: loopOff, locals: loopLocals, stack: [] },
+        { offset: doneOff, locals: loopLocals, stack: [] },
+      ],
+    };
+  })();
+
+  const linkedDemo = method("linkedDemo", (h) => {
+    const { o } = h;
+    h.newInit(LL, "()V"); h.astore(1);
+    h.aload(1); h.ipush(5); h.boxInt(); h.virt(LL, "addFirst", "(Ljava/lang/Object;)V");
+    h.aload(1); h.ipush(9); h.boxInt(); h.virt(LL, "addLast", "(Ljava/lang/Object;)V");
+    h.aload(1); h.ipush(7); h.boxInt(); h.virt(LL, "push", "(Ljava/lang/Object;)V");
+    o.getstaticOut(); h.aload(1); h.pObj();
+    o.getstaticOut(); h.aload(1); h.virt(LL, "pollLast", "()Ljava/lang/Object;"); h.castInt(); h.unbox(); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.virt(LL, "pop", "()Ljava/lang/Object;"); h.castInt(); h.unbox(); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.pObj();
+  }, 2);
+
+  const mapDemo = method("mapDemo", (h) => {
+    const { a, o } = h;
+    h.newInit(HM, "()V"); h.astore(1);
+    const put = (k, v) => { h.aload(1); o.ldcString(k); h.ipush(v); h.boxInt(); h.virt(HM, "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"); h.pop(); };
+    put("one", 1); put("two", 2); put("three", 3);
+    o.getstaticOut(); h.aload(1); o.ldcString("two"); h.virt(HM, "get", "(Ljava/lang/Object;)Ljava/lang/Object;"); h.castInt(); h.unbox(); o.printlnInt();
+    o.getstaticOut(); h.aload(1); o.ldcString("three"); h.virt(HM, "containsKey", "(Ljava/lang/Object;)Z"); h.pBool();
+    o.getstaticOut(); h.aload(1); h.ipush(3); h.boxInt(); h.virt(HM, "containsValue", "(Ljava/lang/Object;)Z"); h.pBool();
+    o.getstaticOut(); h.aload(1); h.virt(HM, "size", "()I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); o.ldcString("one"); h.virt(HM, "remove", "(Ljava/lang/Object;)Ljava/lang/Object;"); h.castInt(); h.unbox(); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.virt(HM, "size", "()I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); o.ldcString("missing"); h.ipush(9); h.boxInt(); h.virt(HM, "getOrDefault", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"); h.castInt(); h.unbox(); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.virt(HM, "keySet", "()Ljava/util/Set;"); h.iface("java/util/Set", "size", "()I", 1); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.virt(HM, "entrySet", "()Ljava/util/Set;"); h.iface("java/util/Set", "size", "()I", 1); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.virt(HM, "entrySet", "()Ljava/util/Set;");
+    o.newObj("java/util/AbstractMap$SimpleEntry"); a.op(0x59); o.ldcString("two"); h.ipush(2); h.boxInt();
+    h.spec("java/util/AbstractMap$SimpleEntry", "<init>", "(Ljava/lang/Object;Ljava/lang/Object;)V");
+    h.iface("java/util/Set", "contains", "(Ljava/lang/Object;)Z", 2); h.pBool();
+  }, 2);
+
+  const setDemo = method("setDemo", (h) => {
+    const { o } = h;
+    h.newInit(HS, "()V"); h.astore(1);
+    h.addStr(HS, 1, "delta"); h.addStr(HS, 1, "alpha");
+    o.getstaticOut(); h.aload(1); h.virt(HS, "size", "()I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); o.ldcString("alpha"); h.virt(HS, "contains", "(Ljava/lang/Object;)Z"); h.pBool();
+    o.getstaticOut(); h.aload(1); o.ldcString("alpha"); h.virt(HS, "add", "(Ljava/lang/Object;)Z"); h.pBool();
+    h.newInit(LHS, "()V"); h.astore(2);
+    h.addStr(LHS, 2, "b"); h.addStr(LHS, 2, "a"); h.addStr(LHS, 2, "c");
+    o.getstaticOut(); h.aload(2); h.pObj();
+  }, 3);
+
+  const arraysDemo = method("arraysDemo", (h) => {
+    const { a, o } = h;
+    h.ipush(2); a.op(0xbd, ...U2(cp.clazz("java/lang/String"))); h.astore(1);
+    h.aload(1); h.ipush(0); o.ldcString("x"); a.op(0x53);
+    h.aload(1); h.ipush(1); o.ldcString("y"); a.op(0x53);
+    o.getstaticOut(); h.aload(1); h.stat("java/util/Arrays", "asList", "([Ljava/lang/Object;)Ljava/util/List;"); h.pObj();
+    o.getstaticOut(); h.aload(1); h.stat("java/util/Arrays", "asList", "([Ljava/lang/Object;)Ljava/util/List;"); h.ipush(1); h.iface("java/util/List", "get", "(I)Ljava/lang/Object;", 2); h.castStr(); o.printlnString();
+    h.makeInts(2, [3, 1, 2]);
+    h.aload(2); h.stat("java/util/Arrays", "sort", "([I)V");
+    o.getstaticOut(); h.aload(2); h.stat("java/util/Arrays", "toString", "([I)Ljava/lang/String;"); o.printlnString();
+    h.makeInts(3, [1, 2, 3]);
+    o.getstaticOut(); h.aload(2); h.aload(3); h.stat("java/util/Arrays", "equals", "([I[I)Z"); h.pBool();
+    h.ipush(2); a.op(0xbd, ...U2(cp.clazz("java/lang/String"))); h.astore(1);
+    h.aload(1); h.ipush(0); o.ldcString("pear"); a.op(0x53);
+    h.aload(1); h.ipush(1); o.ldcString("fig"); a.op(0x53);
+    h.aload(1); h.stat("java/util/Arrays", "sort", "([Ljava/lang/Object;)V");
+    o.getstaticOut(); h.aload(1); h.stat("java/util/Arrays", "toString", "([Ljava/lang/Object;)Ljava/lang/String;"); o.printlnString();
+  }, 4);
+
+  const collDemo = method("collDemo", (h) => {
+    const { o } = h;
+    h.newInit(AL, "()V"); h.astore(1);
+    h.addStr(AL, 1, "a"); h.addStr(AL, 1, "b"); h.addStr(AL, 1, "c");
+    h.aload(1); h.stat("java/util/Collections", "reverse", "(Ljava/util/List;)V");
+    o.getstaticOut(); h.aload(1); h.pObj();
+    h.seededRandom(2, 42);
+    h.aload(1); h.aload(2); h.stat("java/util/Collections", "shuffle", "(Ljava/util/List;Ljava/util/Random;)V");
+    o.getstaticOut(); h.aload(1); h.pObj();
+    o.getstaticOut(); h.stat("java/util/Collections", "emptyList", "()Ljava/util/List;"); h.iface("java/util/List", "size", "()I", 1); o.printlnInt();
+    o.getstaticOut(); o.ldcString("only"); h.stat("java/util/Collections", "singletonList", "(Ljava/lang/Object;)Ljava/util/List;"); h.pObj();
+  }, 3);
+
+  const randomDemo = method("randomDemo", (h) => {
+    const { a, o } = h;
+    h.seededRandom(1, 42);
+    o.getstaticOut(); h.aload(1); h.virt(RND, "nextInt", "()I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.bipush(100); h.virt(RND, "nextInt", "(I)I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.virt(RND, "nextLong", "()J"); o.printlnLong();
+    o.getstaticOut(); h.aload(1); h.virt(RND, "nextBoolean", "()Z"); h.pBool();
+    o.getstaticOut(); h.aload(1); h.virt(RND, "nextDouble", "()D"); o.printlnDouble();
+    o.getstaticOut(); h.aload(1); h.virt(RND, "nextFloat", "()F"); a.op(0x8d); o.printlnDouble();
+  }, 2);
+
+  const tokenDemo = method("tokenDemo", (h) => {
+    const { o } = h;
+    const ST = "java/util/StringTokenizer";
+    o.newObj(ST); h.a.op(0x59); o.ldcString("the quick  brown fox"); h.spec(ST, "<init>", "(Ljava/lang/String;)V"); h.astore(1);
+    o.getstaticOut(); h.aload(1); h.virt(ST, "countTokens", "()I"); o.printlnInt();
+    for (let i = 0; i < 4; i++) { o.getstaticOut(); h.aload(1); h.virt(ST, "nextToken", "()Ljava/lang/String;"); o.printlnString(); }
+    o.newObj(ST); h.a.op(0x59); o.ldcString("a;b;;c"); o.ldcString(";"); h.spec(ST, "<init>", "(Ljava/lang/String;Ljava/lang/String;)V"); h.astore(1);
+    for (let i = 0; i < 3; i++) { o.getstaticOut(); h.aload(1); h.virt(ST, "nextToken", "()Ljava/lang/String;"); o.printlnString(); }
+    o.getstaticOut(); h.aload(1); h.virt(ST, "hasMoreTokens", "()Z"); h.pBool();
+  }, 2);
+
+  const bigintDemo = method("bigintDemo", (h) => {
+    const { o } = h;
+    o.newObj(BI); h.a.op(0x59); o.ldcString("123456789"); h.spec(BI, "<init>", "(Ljava/lang/String;)V"); h.astore(1);
+    o.getstaticOut(); h.aload(1); h.getstatic(BI, "TEN", "Ljava/math/BigInteger;"); h.virt(BI, "add", "(Ljava/math/BigInteger;)Ljava/math/BigInteger;"); h.pObj();
+    o.getstaticOut(); o.ldcLong(12); h.stat(BI, "valueOf", "(J)Ljava/math/BigInteger;"); h.ipush(3); h.virt(BI, "pow", "(I)Ljava/math/BigInteger;"); h.pObj();
+    o.getstaticOut(); o.ldcLong(1); h.stat(BI, "valueOf", "(J)Ljava/math/BigInteger;"); h.bipush(20); h.virt(BI, "shiftLeft", "(I)Ljava/math/BigInteger;"); h.pObj();
+    o.getstaticOut(); h.aload(1); o.ldcLong(3); h.stat(BI, "valueOf", "(J)Ljava/math/BigInteger;"); h.virt(BI, "divide", "(Ljava/math/BigInteger;)Ljava/math/BigInteger;"); h.pObj();
+    o.getstaticOut(); h.aload(1); o.ldcLong(3); h.stat(BI, "valueOf", "(J)Ljava/math/BigInteger;"); h.virt(BI, "remainder", "(Ljava/math/BigInteger;)Ljava/math/BigInteger;"); h.pObj();
+    o.getstaticOut(); h.aload(1); h.getstatic(BI, "ZERO", "Ljava/math/BigInteger;"); h.virt(BI, "compareTo", "(Ljava/math/BigInteger;)I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.virt(BI, "signum", "()I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.getstatic(BI, "TEN", "Ljava/math/BigInteger;"); h.virt(BI, "subtract", "(Ljava/math/BigInteger;)Ljava/math/BigInteger;"); h.pObj();
+    o.getstaticOut(); h.aload(1); h.virt(BI, "intValue", "()I"); o.printlnInt();
+  }, 2);
+
+  const optionalDemo = method("optionalDemo", (h) => {
+    const { a, o } = h;
+    o.getstaticOut(); o.ldcString("x"); h.stat(OPT, "of", "(Ljava/lang/Object;)Ljava/util/Optional;"); h.virt(OPT, "get", "()Ljava/lang/Object;"); h.castStr(); o.printlnString();
+    o.getstaticOut(); h.stat(OPT, "empty", "()Ljava/util/Optional;"); h.virt(OPT, "isPresent", "()Z"); h.pBool();
+    o.getstaticOut(); a.op(0x01); h.stat(OPT, "ofNullable", "(Ljava/lang/Object;)Ljava/util/Optional;"); o.ldcString("def"); h.virt(OPT, "orElse", "(Ljava/lang/Object;)Ljava/lang/Object;"); h.castStr(); o.printlnString();
+    o.getstaticOut(); o.ldcString("y"); h.stat(OPT, "of", "(Ljava/lang/Object;)Ljava/util/Optional;"); h.pObj();
+    o.getstaticOut(); h.stat(OPT, "empty", "()Ljava/util/Optional;"); h.pObj();
+  }, 1);
+
+  const ioDemo = method("ioDemo", (h) => { // BAOS/BAIS part
+    const { a, o } = h;
+    h.newInit(BAOS, "()V"); h.astore(1);
+    h.aload(1); h.bipush(104); h.virt(BAOS, "write", "(I)V");
+    h.aload(1); h.bipush(105); h.virt(BAOS, "write", "(I)V");
+    h.aload(1); o.ldcString("!"); h.virt("java/lang/String", "getBytes", "()[B"); h.virt(BAOS, "write", "([B)V");
+    o.getstaticOut(); h.aload(1); h.virt(BAOS, "toString", "()Ljava/lang/String;"); o.printlnString();
+    o.getstaticOut(); h.aload(1); h.virt(BAOS, "size", "()I"); o.printlnInt();
+    o.getstaticOut(); h.aload(1); h.virt(BAOS, "toByteArray", "()[B"); a.op(0xbe); o.printlnInt();
+    o.newObj(BAIS); a.op(0x59); h.aload(1); h.virt(BAOS, "toByteArray", "()[B"); h.spec(BAIS, "<init>", "([B)V"); h.astore(2);
+    o.getstaticOut(); h.aload(2); h.virt(BAIS, "read", "()I"); o.printlnInt();
+    h.bipush(2); a.op(0xbc, 0x08); h.astore(3);
+    o.getstaticOut(); h.aload(2); h.aload(3); h.ipush(0); h.bipush(2); h.virt(BAIS, "read", "([BII)I"); o.printlnInt();
+    o.getstaticOut(); h.aload(3); h.ipush(1); a.op(0x33); o.printlnInt();
+    o.getstaticOut(); h.aload(2); h.virt(BAIS, "available", "()I"); o.printlnInt();
+  }, 4);
+
+  const ioDemo2 = method("ioDemo2", (h) => {
+    const { a, o } = h;
+    h.newInit(SW, "()V"); h.astore(1);
+    h.aload(1); o.ldcString("ab"); h.virt(SW, "write", "(Ljava/lang/String;)V");
+    h.aload(1); h.bipush(99); h.virt(SW, "write", "(I)V");
+    o.getstaticOut(); h.aload(1); h.virt(SW, "toString", "()Ljava/lang/String;"); o.printlnString();
+    h.newInit(SW, "()V"); h.astore(1);
+    o.newObj(PW); a.op(0x59); h.aload(1); h.spec(PW, "<init>", "(Ljava/io/Writer;)V"); h.astore(2);
+    h.aload(2); h.bipush(42); h.virt(PW, "print", "(I)V");
+    h.aload(2); h.virt(PW, "println", "()V");
+    h.aload(2); o.ldcString("line"); h.virt(PW, "println", "(Ljava/lang/String;)V");
+    h.aload(2); h.virt(PW, "flush", "()V");
+    o.getstaticOut(); h.aload(1); h.virt(SW, "toString", "()Ljava/lang/String;"); o.printlnString();
+  }, 3);
+
+  const ioDemo3 = method("ioDemo3", (h) => {
+    const { a, o } = h;
+    o.newObj(SR); a.op(0x59); o.ldcString("l1\nl2\n"); h.spec(SR, "<init>", "(Ljava/lang/String;)V"); h.astore(1);
+    o.newObj(BR); a.op(0x59); h.aload(1); h.spec(BR, "<init>", "(Ljava/io/Reader;)V"); h.astore(2);
+    o.getstaticOut(); h.aload(2); h.virt(BR, "readLine", "()Ljava/lang/String;"); o.printlnString();
+    o.getstaticOut(); h.aload(2); h.virt(BR, "readLine", "()Ljava/lang/String;"); o.printlnString();
+    o.getstaticOut(); h.aload(2); h.virt(BR, "read", "()I"); o.printlnInt();
+    o.newObj(SR); a.op(0x59); o.ldcString("xy"); h.spec(SR, "<init>", "(Ljava/lang/String;)V"); h.astore(1);
+    o.getstaticOut(); h.aload(1); h.virt(SR, "read", "()I"); o.printlnInt();
+  }, 3);
+
+  const miscDemo = (() => {
+    const a = new Asm(cp); const h = mk(a); const { o } = h;
+    const exTable = [];
+    o.getstaticOut(); o.ldcString("héllo"); h.virt("java/lang/String", "getBytes", "()[B"); a.op(0xbe); o.printlnInt();
+    o.getstaticOut(); h.ipush(5); h.boxInt(); h.ipush(5); h.boxInt(); h.virt("java/lang/Integer", "equals", "(Ljava/lang/Object;)Z"); h.pBool();
+    o.getstaticOut(); h.ipush(5); h.boxInt(); h.virt("java/lang/Integer", "hashCode", "()I"); o.printlnInt();
+    h.makeInts(1, [1, 2, 3]);
+    h.ipush(3); a.op(0xbc, 0x0a); h.astore(2);
+    h.aload(1); h.ipush(0); h.aload(2); h.ipush(0); h.ipush(3);
+    h.stat("java/lang/System", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V");
+    o.getstaticOut(); h.aload(2); h.stat("java/util/Arrays", "toString", "([I)Ljava/lang/String;"); o.printlnString();
+    o.getstaticOut(); a.op(0x01); o.ldcString("dflt"); h.stat("java/util/Objects", "toString", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;"); o.printlnString();
+    o.getstaticOut(); o.ldcString("keep"); h.stat("java/util/Objects", "requireNonNull", "(Ljava/lang/Object;)Ljava/lang/Object;"); h.castStr(); o.printlnString();
+
+    const tNpe = a.at();
+    a.op(0x01); h.stat("java/util/Objects", "requireNonNull", "(Ljava/lang/Object;)Ljava/lang/Object;"); h.pop();
+    o.getstaticOut(); o.ldcString("no-throw-npe"); o.printlnString();
+    a.branch(0xa7, "AfterNpe");
+    const hNpe = a.at(); h.pop();
+    o.getstaticOut(); o.ldcString("npe-caught"); o.printlnString();
+    a.label("AfterNpe"); const afterNpeOff = a.at();
+    exTable.push({ start: tNpe, end: hNpe, handler: hNpe, catchType: cp.clazz("java/lang/NullPointerException") });
+
+    const tNse = a.at();
+    h.stat("java/util/Collections", "emptyList", "()Ljava/util/List;"); h.iface("java/util/List", "iterator", "()Ljava/util/Iterator;", 1);
+    h.iface("java/util/Iterator", "next", "()Ljava/lang/Object;", 1); h.pop();
+    o.getstaticOut(); o.ldcString("no-throw-nse"); o.printlnString();
+    a.branch(0xa7, "AfterNse");
+    const hNse = a.at(); h.pop();
+    o.getstaticOut(); o.ldcString("noelem-caught"); o.printlnString();
+    a.label("AfterNse"); const afterNseOff = a.at();
+    exTable.push({ start: tNse, end: hNse, handler: hNse, catchType: cp.clazz("java/util/NoSuchElementException") });
+
+    const tAr = a.at();
+    h.getstatic(BI, "ONE", "Ljava/math/BigInteger;"); o.ldcLong(0); h.stat(BI, "valueOf", "(J)Ljava/math/BigInteger;");
+    h.virt(BI, "divide", "(Ljava/math/BigInteger;)Ljava/math/BigInteger;"); h.pop();
+    o.getstaticOut(); o.ldcString("no-throw-ar"); o.printlnString();
+    a.branch(0xa7, "AfterAr");
+    const hAr = a.at(); h.pop();
+    o.getstaticOut(); o.ldcString("arith-caught"); o.printlnString();
+    a.label("AfterAr"); const afterArOff = a.at();
+    exTable.push({ start: tAr, end: hAr, handler: hAr, catchType: cp.clazz("java/lang/ArithmeticException") });
+
+    h.newInit(AL, "()V"); h.astore(3);
+    h.aload(3); o.ldcString("a"); h.virt(AL, "add", "(Ljava/lang/Object;)Z"); h.pop();
+    const tIo = a.at();
+    h.aload(3); h.bipush(99); h.virt(AL, "get", "(I)Ljava/lang/Object;"); h.pop();
+    o.getstaticOut(); o.ldcString("no-throw-io"); o.printlnString();
+    a.branch(0xa7, "AfterIo");
+    const hIo = a.at(); h.pop();
+    o.getstaticOut(); o.ldcString("oob-caught"); o.printlnString();
+    a.label("AfterIo"); const afterIoOff = a.at();
+    exTable.push({ start: tIo, end: hIo, handler: hIo, catchType: cp.clazz("java/lang/IndexOutOfBoundsException") });
+
+    a.op(0xb1);
+    const L3 = ["top", "[I", "[I"];
+    const L4 = ["top", "[I", "[I", "Ljava/util/ArrayList;"];
+    return {
+      name: "miscDemo", descriptor: "()V", access: 0x0009, code: a.build(), exceptions: exTable, maxStack: 8, maxLocals: 4,
+      stackMap: [
+        { offset: hNpe, locals: L3, stack: ["Ljava/lang/NullPointerException;"] },
+        { offset: afterNpeOff, locals: L3, stack: [] },
+        { offset: hNse, locals: L3, stack: ["Ljava/util/NoSuchElementException;"] },
+        { offset: afterNseOff, locals: L3, stack: [] },
+        { offset: hAr, locals: L3, stack: ["Ljava/lang/ArithmeticException;"] },
+        { offset: afterArOff, locals: L3, stack: [] },
+        { offset: hIo, locals: L4, stack: ["Ljava/lang/IndexOutOfBoundsException;"] },
+        { offset: afterIoOff, locals: L4, stack: [] },
+      ],
+    };
+  })();
+
+  const ma = new Asm(cp);
+  for (const n of ["listDemo", "linkedDemo", "mapDemo", "setDemo", "arraysDemo", "collDemo", "randomDemo", "tokenDemo", "bigintDemo", "optionalDemo", "ioDemo", "ioDemo2", "ioDemo3", "miscDemo"]) {
+    ma.op(0xb8, ...U2(cp.methodref("CollectionsDemo", n, "()V")));
+  }
+  ma.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: ma.build(), maxStack: 1, maxLocals: 1 };
+  const cls = buildClass({
+    cp, name: "CollectionsDemo", major: 52,
+    methods: [main, listDemo, linkedDemo, mapDemo, setDemo, arraysDemo, collDemo, randomDemo, tokenDemo, bigintDemo, optionalDemo, ioDemo, ioDemo2, ioDemo3, miscDemo, defaultCtor(cp, "CollectionsDemo")],
+  });
+  write("collections.jar", jar({ "CollectionsDemo.class": cls }, "CollectionsDemo"));
+}

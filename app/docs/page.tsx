@@ -71,7 +71,13 @@ export default function DocsPage() {
         all component types, inheritance with virtual/interface dispatch, static fields, <code>instanceof/cast</code>{" "}
         checks, full arithmetic/branch/switch opcode coverage, <code>try/catch</code> and <code>athrow</code> over
         the exception-table subset, and a TeaVM-inspired classlib surface (<code>Math</code>, radix parsing/formatting,
-        bit utilities, <code>Character</code> casing/classification, <code>Throwable</code> messages). Detection is precise:
+        bit utilities, <code>Character</code> casing/classification, <code>Throwable</code> messages). On top of that,
+        the bundled JDK classes are reimplemented and translated together with your classes: collections
+        (<code>ArrayList</code>, <code>LinkedList</code>, <code>HashMap</code>/<code>LinkedHashMap</code>, sets, views,
+        iterators, <code>Arrays</code>/<code>Collections</code>/<code>Objects</code> helpers), <code>Random</code> with
+        exact seeded JDK sequences, <code>StringTokenizer</code>, <code>Optional</code>, <code>BigInteger</code>, and
+        in-memory IO (<code>ByteArray*Stream</code>, <code>StringReader/Writer</code>, <code>BufferedReader</code>,
+        <code>PrintWriter</code>) — with JDK <code>equals/hashCode/toString</code> contracts for collections. Detection is precise:
         the coverage stage lists every unsupported construct with class, method and reason.
       </p>
       <p>Explicitly <strong>not</strong> supported in translation (each is a reported blocker, never a silent stub):</p>
@@ -81,7 +87,8 @@ export default function DocsPage() {
         <li>native methods and JNI libraries;</li>
         <li>monitorenter/monitorexit, jsr/ret, multianewarray;</li>
         <li><code>invokedynamic</code> other than string concatenation;</li>
-        <li>JDK APIs outside the whitelist (GUI, sockets, NIO, reflection, threads, …) — detected during analysis.</li>
+        <li>JDK APIs outside the whitelist (GUI, sockets, NIO, reflection, threads, …) — detected during analysis;</li>
+        <li>hash-bucket iteration order: <code>HashMap</code>/<code>HashSet</code> iterate in insertion order here, not JDK bucket order.</li>
       </ul>
 
       <h2>Security model &amp; limits</h2>

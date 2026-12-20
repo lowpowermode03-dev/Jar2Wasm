@@ -234,6 +234,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
       const plan = classifyExternalCall(pname, name, desc, "invokevirtual");
       if (plan.type === "host") addGroup(pid, { kind: "import", importName: plan.importName });
       else if (plan.type === "inline") addGroup(pid, { kind: "inline", id: plan.id });
+      else if (plan.type === "noop") addGroup(pid, { kind: "inline", id: "noop" });
     }
     // fallback
     let fallback: DispatchAction | null = null;
@@ -244,13 +245,14 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
     }
     if (!fallback && declaring === "java/lang/Object") {
       if (name === "toString") fallback = { kind: "import", importName: "objToString" };
-      else if (name === "hashCode") fallback = { kind: "inline", id: "identityHash" };
-      else if (name === "equals") fallback = { kind: "inline", id: "equalsIdentity" };
+      else if (name === "hashCode") fallback = { kind: "import", importName: "objHashCode" };
+      else if (name === "equals") fallback = { kind: "import", importName: "objEquals" };
     }
     if (!fallback) {
       const plan = classifyExternalCall(declaring, name, desc, "invokevirtual");
       if (plan.type === "host") fallback = { kind: "import", importName: plan.importName };
       else if (plan.type === "inline") fallback = { kind: "inline", id: plan.id };
+      else if (plan.type === "noop") fallback = { kind: "inline", id: "noop" };
     }
     return { groups: [...groups.values()], fallback };
   };
@@ -262,6 +264,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
     // leaves the (typed) result on the wasm stack; caller converts/stores.
     switch (id) {
       case "identity": loadI32(firstSlot); break;
+      case "noop": break;
       case "identityHash": loadI32(firstSlot); break;
       case "equalsIdentity": loadI32(firstSlot); loadI32(firstSlot + 1); b(OP.i32_eq); break;
       case "stringLength": case "stringLengthOrSb": {
@@ -946,6 +949,11 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
             const ptr = ref.name === "out" ? OUT_PTR : ref.name === "err" ? ERR_PTR : IN_PTR;
             pushVal(h(), () => { em.i32c(ptr); b(OP.i64_extend_i32_u); }); S.h++; break;
           }
+          const pseudoPtr = args.pseudoStaticPtrOf.get(`${ref.owner}.${ref.name}`);
+          if (pseudoPtr !== undefined) {
+            if (nm !== "getstatic") throw new Error(`putstatic on pseudo-constant ${ref.owner}.${ref.name} unsupported`);
+            pushVal(h(), () => { em.i32c(pseudoPtr); b(OP.i64_extend_i32_u); }); S.h++; break;
+          }
           const addrInfo = args.staticAddrOf(ref.owner, ref.name, ref.descriptor);
           if (!addrInfo) throw new Error(`Static field not found ${ref.owner}.${ref.name}`);
           const t = parseFieldDescriptor(ref.descriptor);
@@ -1033,6 +1041,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
               loadI32(resultSlot);
               loadArgsIntoStack(resultSlot + 1, callMd.params);
               b(OP.call); raw(uleb(hostImportIndex(plan.importName)));
+              checkExc();
               S.h = resultSlot;
               break;
             }
@@ -1073,6 +1082,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
               if (pushes) slotAddrS(resultSlot);
               loadArgsIntoStack(resultSlot, callMd.params);
               b(OP.call); raw(uleb(hostImportIndex(plan.importName)));
+              checkExc();
               finishStore(callMd.returns);
             } else if (plan.type === "inline") {
               if (plan.id === "identity") { /* arg already in resultSlot */ }

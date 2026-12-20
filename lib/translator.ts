@@ -57,6 +57,38 @@ export const CLASS_IDS = {
   CLASS_CAST_EXCEPTION: 22,
   NEGATIVE_ARRAY_SIZE_EXCEPTION: 23,
   ARRAY_STORE_EXCEPTION: 24,
+  ARRAYLIST: 25,
+  LINKEDLIST: 26,
+  HASHMAP: 27,
+  LINKEDHASHMAP: 28,
+  HASHSET: 29,
+  LINKEDHASHSET: 30,
+  RANDOM: 31,
+  STRING_TOKENIZER: 32,
+  OPTIONAL: 33,
+  ARRAYLIST_ITR: 34,
+  ARRAYLIST_LISTITR: 35,
+  SIMPLE_ENTRY: 36,
+  HASHMAP_KEYITER: 37,
+  HASHMAP_VALITER: 38,
+  HASHMAP_ENTRYITER: 39,
+  HASHMAP_KEYSET: 40,
+  HASHMAP_VALUES: 41,
+  HASHMAP_ENTRYSET: 42,
+  LINKEDLIST_ITR: 43,
+  ARRAYS_ARRAYLIST: 44,
+  BAOS: 45,
+  BAIS: 46,
+  STRING_WRITER: 47,
+  STRING_READER: 48,
+  BUFFERED_READER: 49,
+  PRINT_WRITER: 50,
+  BIGINTEGER: 51,
+  IOEXCEPTION: 52,
+  NO_SUCH_ELEMENT_EXCEPTION: 53,
+  ILLEGAL_STATE_EXCEPTION: 54,
+  UNSUPPORTED_OP_EXCEPTION: 55,
+  ILLEGAL_ARGUMENT_EXCEPTION: 56,
   ARRAY: -1,
 } as const;
 
@@ -85,18 +117,68 @@ const PSEUDO_SUPER: Record<string, string[]> = {
   "java/lang/ArrayStoreException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
   "java/lang/IndexOutOfBoundsException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
   "java/lang/ArrayIndexOutOfBoundsException": ["java/lang/IndexOutOfBoundsException", "java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/IllegalStateException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/UnsupportedOperationException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/util/NoSuchElementException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/io/IOException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/util/AbstractCollection": ["java/lang/Object"],
+  "java/util/AbstractList": ["java/util/AbstractCollection", "java/lang/Object"],
+  "java/util/AbstractSequentialList": ["java/util/AbstractList", "java/lang/Object"],
+  "java/util/AbstractSet": ["java/util/AbstractCollection", "java/lang/Object"],
+  "java/util/AbstractMap": ["java/lang/Object"],
+  "java/util/ArrayList": ["java/util/AbstractList", "java/lang/Object"],
+  "java/util/LinkedList": ["java/util/AbstractSequentialList", "java/lang/Object"],
+  "java/util/Arrays$ArrayList": ["java/util/AbstractList", "java/lang/Object"],
+  "java/util/HashMap": ["java/util/AbstractMap", "java/lang/Object"],
+  "java/util/LinkedHashMap": ["java/util/HashMap", "java/lang/Object"],
+  "java/util/HashSet": ["java/util/AbstractSet", "java/lang/Object"],
+  "java/util/LinkedHashSet": ["java/util/HashSet", "java/lang/Object"],
+  "java/util/HashMap$KeySet": ["java/util/AbstractSet", "java/lang/Object"],
+  "java/util/HashMap$Values": ["java/util/AbstractCollection", "java/lang/Object"],
+  "java/util/HashMap$EntrySet": ["java/util/AbstractSet", "java/lang/Object"],
+  "java/io/InputStream": ["java/lang/Object"],
+  "java/io/OutputStream": ["java/lang/Object"],
+  "java/io/Reader": ["java/lang/Object"],
+  "java/io/Writer": ["java/lang/Object"],
+  "java/io/ByteArrayInputStream": ["java/io/InputStream", "java/lang/Object"],
+  "java/io/ByteArrayOutputStream": ["java/io/OutputStream", "java/lang/Object"],
+  "java/io/StringReader": ["java/io/Reader", "java/lang/Object"],
+  "java/io/StringWriter": ["java/io/Writer", "java/lang/Object"],
+  "java/io/BufferedReader": ["java/io/Reader", "java/lang/Object"],
+  "java/io/PrintWriter": ["java/io/Writer", "java/lang/Object"],
+  "java/math/BigInteger": ["java/lang/Number", "java/lang/Object"],
+  "java/lang/IllegalArgumentException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
 };
 
 const PSEUDO_INTERFACES: Record<string, string[]> = {
   "java/lang/String": ["java/lang/CharSequence", "java/lang/Comparable", "java/io/Serializable"],
-  "java/lang/StringBuilder": ["java/lang/CharSequence", "java/io/Serializable"],
-  "java/lang/StringBuffer": ["java/lang/CharSequence", "java/io/Serializable"],
   "java/lang/Integer": ["java/lang/Comparable", "java/io/Serializable"],
   "java/lang/Long": ["java/lang/Comparable", "java/io/Serializable"],
   "java/lang/Float": ["java/lang/Comparable", "java/io/Serializable"],
   "java/lang/Double": ["java/lang/Comparable", "java/io/Serializable"],
   "java/lang/Boolean": ["java/lang/Comparable", "java/io/Serializable"],
   "java/lang/Character": ["java/lang/Comparable", "java/io/Serializable"],
+  "java/lang/StringBuilder": ["java/lang/CharSequence", "java/lang/Comparable", "java/io/Serializable"],
+  "java/util/ArrayList": ["java/util/List", "java/util/Collection", "java/lang/Iterable"],
+  "java/util/LinkedList": ["java/util/List", "java/util/Collection", "java/lang/Iterable"],
+  "java/util/Arrays$ArrayList": ["java/util/List", "java/util/Collection", "java/lang/Iterable"],
+  "java/util/HashMap": ["java/util/Map"],
+  "java/util/LinkedHashMap": ["java/util/Map"],
+  "java/util/HashSet": ["java/util/Set", "java/util/Collection"],
+  "java/util/LinkedHashSet": ["java/util/Set", "java/util/Collection"],
+  "java/util/HashMap$KeySet": ["java/util/Set", "java/util/Collection"],
+  "java/util/HashMap$Values": ["java/util/Collection"],
+  "java/util/HashMap$EntrySet": ["java/util/Set", "java/util/Collection"],
+  "java/util/ArrayList$Itr": ["java/util/Iterator"],
+  "java/util/ArrayList$ListItr": ["java/util/ListIterator", "java/util/Iterator"],
+  "java/util/LinkedList$ListItr": ["java/util/ListIterator", "java/util/Iterator"],
+  "java/util/HashMap$KeyIterator": ["java/util/Iterator"],
+  "java/util/HashMap$ValueIterator": ["java/util/Iterator"],
+  "java/util/HashMap$EntryIterator": ["java/util/Iterator"],
+  "java/util/AbstractMap$SimpleEntry": ["java/util/Map$Entry"],
+  "java/util/StringTokenizer": ["java/util/Enumeration"],
+  "java/math/BigInteger": ["java/lang/Comparable"],
+  "java/lang/StringBuffer": ["java/lang/CharSequence", "java/lang/Comparable", "java/io/Serializable"],
 };
 
 const PSEUDO_SIZE: Record<string, number> = {
@@ -124,6 +206,38 @@ const PSEUDO_SIZE: Record<string, number> = {
   "java/lang/ClassCastException": 32,
   "java/lang/NegativeArraySizeException": 32,
   "java/lang/ArrayStoreException": 32,
+  "java/lang/IllegalStateException": 32,
+  "java/lang/UnsupportedOperationException": 32,
+  "java/util/NoSuchElementException": 32,
+  "java/io/IOException": 32,
+  "java/util/ArrayList": 16,
+  "java/util/LinkedList": 16,
+  "java/util/Arrays$ArrayList": 16,
+  "java/util/HashMap": 16,
+  "java/util/LinkedHashMap": 16,
+  "java/util/HashSet": 16,
+  "java/util/LinkedHashSet": 16,
+  "java/util/HashMap$KeySet": 16,
+  "java/util/HashMap$Values": 16,
+  "java/util/HashMap$EntrySet": 16,
+  "java/util/ArrayList$Itr": 16,
+  "java/util/ArrayList$ListItr": 16,
+  "java/util/LinkedList$ListItr": 16,
+  "java/util/HashMap$KeyIterator": 16,
+  "java/util/HashMap$ValueIterator": 16,
+  "java/util/HashMap$EntryIterator": 16,
+  "java/util/AbstractMap$SimpleEntry": 16,
+  "java/util/Random": 16,
+  "java/util/StringTokenizer": 16,
+  "java/util/Optional": 16,
+  "java/io/ByteArrayOutputStream": 16,
+  "java/io/ByteArrayInputStream": 16,
+  "java/io/StringWriter": 16,
+  "java/io/StringReader": 16,
+  "java/io/BufferedReader": 16,
+  "java/io/PrintWriter": 16,
+  "java/math/BigInteger": 16,
+  "java/lang/IllegalArgumentException": 32,
 };
 
 const PSEUDO_CLASS_OF: Record<string, number> = {
@@ -151,6 +265,38 @@ const PSEUDO_CLASS_OF: Record<string, number> = {
   "java/lang/ClassCastException": CLASS_IDS.CLASS_CAST_EXCEPTION,
   "java/lang/NegativeArraySizeException": CLASS_IDS.NEGATIVE_ARRAY_SIZE_EXCEPTION,
   "java/lang/ArrayStoreException": CLASS_IDS.ARRAY_STORE_EXCEPTION,
+  "java/util/ArrayList": CLASS_IDS.ARRAYLIST,
+  "java/util/LinkedList": CLASS_IDS.LINKEDLIST,
+  "java/util/HashMap": CLASS_IDS.HASHMAP,
+  "java/util/LinkedHashMap": CLASS_IDS.LINKEDHASHMAP,
+  "java/util/HashSet": CLASS_IDS.HASHSET,
+  "java/util/LinkedHashSet": CLASS_IDS.LINKEDHASHSET,
+  "java/util/Random": CLASS_IDS.RANDOM,
+  "java/util/StringTokenizer": CLASS_IDS.STRING_TOKENIZER,
+  "java/util/Optional": CLASS_IDS.OPTIONAL,
+  "java/util/ArrayList$Itr": CLASS_IDS.ARRAYLIST_ITR,
+  "java/util/ArrayList$ListItr": CLASS_IDS.ARRAYLIST_LISTITR,
+  "java/util/AbstractMap$SimpleEntry": CLASS_IDS.SIMPLE_ENTRY,
+  "java/util/HashMap$KeyIterator": CLASS_IDS.HASHMAP_KEYITER,
+  "java/util/HashMap$ValueIterator": CLASS_IDS.HASHMAP_VALITER,
+  "java/util/HashMap$EntryIterator": CLASS_IDS.HASHMAP_ENTRYITER,
+  "java/util/HashMap$KeySet": CLASS_IDS.HASHMAP_KEYSET,
+  "java/util/HashMap$Values": CLASS_IDS.HASHMAP_VALUES,
+  "java/util/HashMap$EntrySet": CLASS_IDS.HASHMAP_ENTRYSET,
+  "java/util/LinkedList$ListItr": CLASS_IDS.LINKEDLIST_ITR,
+  "java/util/Arrays$ArrayList": CLASS_IDS.ARRAYS_ARRAYLIST,
+  "java/io/ByteArrayOutputStream": CLASS_IDS.BAOS,
+  "java/io/ByteArrayInputStream": CLASS_IDS.BAIS,
+  "java/io/StringWriter": CLASS_IDS.STRING_WRITER,
+  "java/io/StringReader": CLASS_IDS.STRING_READER,
+  "java/io/BufferedReader": CLASS_IDS.BUFFERED_READER,
+  "java/io/PrintWriter": CLASS_IDS.PRINT_WRITER,
+  "java/math/BigInteger": CLASS_IDS.BIGINTEGER,
+  "java/io/IOException": CLASS_IDS.IOEXCEPTION,
+  "java/util/NoSuchElementException": CLASS_IDS.NO_SUCH_ELEMENT_EXCEPTION,
+  "java/lang/IllegalStateException": CLASS_IDS.ILLEGAL_STATE_EXCEPTION,
+  "java/lang/UnsupportedOperationException": CLASS_IDS.UNSUPPORTED_OP_EXCEPTION,
+  "java/lang/IllegalArgumentException": CLASS_IDS.ILLEGAL_ARGUMENT_EXCEPTION,
 };
 
 
@@ -179,6 +325,38 @@ export const PSEUDO_ID_MAP: Record<string, number> = {
   "java/lang/ClassCastException": CLASS_IDS.CLASS_CAST_EXCEPTION,
   "java/lang/NegativeArraySizeException": CLASS_IDS.NEGATIVE_ARRAY_SIZE_EXCEPTION,
   "java/lang/ArrayStoreException": CLASS_IDS.ARRAY_STORE_EXCEPTION,
+  "java/util/ArrayList": CLASS_IDS.ARRAYLIST,
+  "java/util/LinkedList": CLASS_IDS.LINKEDLIST,
+  "java/util/HashMap": CLASS_IDS.HASHMAP,
+  "java/util/LinkedHashMap": CLASS_IDS.LINKEDHASHMAP,
+  "java/util/HashSet": CLASS_IDS.HASHSET,
+  "java/util/LinkedHashSet": CLASS_IDS.LINKEDHASHSET,
+  "java/util/Random": CLASS_IDS.RANDOM,
+  "java/util/StringTokenizer": CLASS_IDS.STRING_TOKENIZER,
+  "java/util/Optional": CLASS_IDS.OPTIONAL,
+  "java/util/ArrayList$Itr": CLASS_IDS.ARRAYLIST_ITR,
+  "java/util/ArrayList$ListItr": CLASS_IDS.ARRAYLIST_LISTITR,
+  "java/util/AbstractMap$SimpleEntry": CLASS_IDS.SIMPLE_ENTRY,
+  "java/util/HashMap$KeyIterator": CLASS_IDS.HASHMAP_KEYITER,
+  "java/util/HashMap$ValueIterator": CLASS_IDS.HASHMAP_VALITER,
+  "java/util/HashMap$EntryIterator": CLASS_IDS.HASHMAP_ENTRYITER,
+  "java/util/HashMap$KeySet": CLASS_IDS.HASHMAP_KEYSET,
+  "java/util/HashMap$Values": CLASS_IDS.HASHMAP_VALUES,
+  "java/util/HashMap$EntrySet": CLASS_IDS.HASHMAP_ENTRYSET,
+  "java/util/LinkedList$ListItr": CLASS_IDS.LINKEDLIST_ITR,
+  "java/util/Arrays$ArrayList": CLASS_IDS.ARRAYS_ARRAYLIST,
+  "java/io/ByteArrayOutputStream": CLASS_IDS.BAOS,
+  "java/io/ByteArrayInputStream": CLASS_IDS.BAIS,
+  "java/io/StringWriter": CLASS_IDS.STRING_WRITER,
+  "java/io/StringReader": CLASS_IDS.STRING_READER,
+  "java/io/BufferedReader": CLASS_IDS.BUFFERED_READER,
+  "java/io/PrintWriter": CLASS_IDS.PRINT_WRITER,
+  "java/math/BigInteger": CLASS_IDS.BIGINTEGER,
+  "java/io/IOException": CLASS_IDS.IOEXCEPTION,
+  "java/util/NoSuchElementException": CLASS_IDS.NO_SUCH_ELEMENT_EXCEPTION,
+  "java/lang/IllegalStateException": CLASS_IDS.ILLEGAL_STATE_EXCEPTION,
+  "java/lang/UnsupportedOperationException": CLASS_IDS.UNSUPPORTED_OP_EXCEPTION,
+  "java/lang/IllegalArgumentException": CLASS_IDS.ILLEGAL_ARGUMENT_EXCEPTION,
 };
 
 export const OUT_PTR = 8;
@@ -372,6 +550,197 @@ export const HOST_IMPORTS: HostImportSpec[] = [
   { name: "excInitMsg", params: ["i32", "i32"], results: [] },
   { name: "excInitMsg2", params: ["i32", "i32", "i32"], results: [] },
   { name: "objPrintStackTrace", params: ["i32"], results: [] },
+  // --- TeaVM-level classlib expansion (append-only; keep host.ts and runtimeTemplate.ts in sync) ---
+  { name: "objEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "objHashCode", params: ["i32"], results: ["i32"] },
+  { name: "longHashCode", params: ["i64"], results: ["i32"] },
+  { name: "boolHashCode", params: ["i32"], results: ["i32"] },
+  { name: "doubleHashCode", params: ["f64"], results: ["i32"] },
+  { name: "floatHashCode", params: ["f32"], results: ["i32"] },
+  { name: "systemArraycopy", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "systemCurrentTimeMillis", params: [], results: ["i64"] },
+  { name: "systemNanoTime", params: [], results: ["i64"] },
+  { name: "strGetBytes", params: ["i32"], results: ["i32"] },
+  { name: "listInit", params: ["i32"], results: [] },
+  { name: "listInitCap", params: ["i32", "i32"], results: [] },
+  { name: "listInitColl", params: ["i32", "i32"], results: [] },
+  { name: "listAdd", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listAddAt", params: ["i32", "i32", "i32"], results: [] },
+  { name: "listAddFirst", params: ["i32", "i32"], results: [] },
+  { name: "listGet", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listGetFirst", params: ["i32"], results: ["i32"] },
+  { name: "listGetLast", params: ["i32"], results: ["i32"] },
+  { name: "listSet", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "listRemoveAt", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listRemoveObj", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listRemoveFirst", params: ["i32"], results: ["i32"] },
+  { name: "listRemoveLast", params: ["i32"], results: ["i32"] },
+  { name: "listSize", params: ["i32"], results: ["i32"] },
+  { name: "listIsEmpty", params: ["i32"], results: ["i32"] },
+  { name: "listContains", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listIndexOf", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listLastIndexOf", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listClear", params: ["i32"], results: [] },
+  { name: "listEnsure", params: ["i32", "i32"], results: [] },
+  { name: "listTrim", params: ["i32"], results: [] },
+  { name: "listToArray", params: ["i32"], results: ["i32"] },
+  { name: "collToArrayInto", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listIterator", params: ["i32"], results: ["i32"] },
+  { name: "listListIterator", params: ["i32"], results: ["i32"] },
+  { name: "listListIteratorIdx", params: ["i32", "i32"], results: ["i32"] },
+  { name: "listSubList", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "iterableIterator", params: ["i32"], results: ["i32"] },
+  { name: "iterHasNext", params: ["i32"], results: ["i32"] },
+  { name: "iterNext", params: ["i32"], results: ["i32"] },
+  { name: "iterRemove", params: ["i32"], results: [] },
+  { name: "iterHasPrev", params: ["i32"], results: ["i32"] },
+  { name: "iterPrev", params: ["i32"], results: ["i32"] },
+  { name: "iterNextIndex", params: ["i32"], results: ["i32"] },
+  { name: "iterPrevIndex", params: ["i32"], results: ["i32"] },
+  { name: "iterSet", params: ["i32", "i32"], results: [] },
+  { name: "iterAdd", params: ["i32", "i32"], results: [] },
+  { name: "mapInit", params: ["i32"], results: [] },
+  { name: "mapInitCap", params: ["i32", "i32"], results: [] },
+  { name: "mapInitColl", params: ["i32", "i32"], results: [] },
+  { name: "mapPut", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "mapGet", params: ["i32", "i32"], results: ["i32"] },
+  { name: "mapGetOrDefault", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "mapContainsKey", params: ["i32", "i32"], results: ["i32"] },
+  { name: "mapContainsValue", params: ["i32", "i32"], results: ["i32"] },
+  { name: "mapRemove", params: ["i32", "i32"], results: ["i32"] },
+  { name: "mapSize", params: ["i32"], results: ["i32"] },
+  { name: "mapIsEmpty", params: ["i32"], results: ["i32"] },
+  { name: "mapClear", params: ["i32"], results: [] },
+  { name: "mapPutAll", params: ["i32", "i32"], results: [] },
+  { name: "mapKeySet", params: ["i32"], results: ["i32"] },
+  { name: "mapValues", params: ["i32"], results: ["i32"] },
+  { name: "mapEntrySet", params: ["i32"], results: ["i32"] },
+  { name: "setInit", params: ["i32"], results: [] },
+  { name: "setInitColl", params: ["i32", "i32"], results: [] },
+  { name: "setAdd", params: ["i32", "i32"], results: ["i32"] },
+  { name: "setContains", params: ["i32", "i32"], results: ["i32"] },
+  { name: "setRemoveElem", params: ["i32", "i32"], results: ["i32"] },
+  { name: "setSize", params: ["i32"], results: ["i32"] },
+  { name: "setIsEmpty", params: ["i32"], results: ["i32"] },
+  { name: "setClear", params: ["i32"], results: [] },
+  { name: "setIterator", params: ["i32"], results: ["i32"] },
+  { name: "setToArray", params: ["i32"], results: ["i32"] },
+  { name: "viewIterator", params: ["i32"], results: ["i32"] },
+  { name: "viewContains", params: ["i32", "i32"], results: ["i32"] },
+  { name: "viewClear", params: ["i32"], results: [] },
+  { name: "entryGetKey", params: ["i32"], results: ["i32"] },
+  { name: "entryGetValue", params: ["i32"], results: ["i32"] },
+  { name: "entrySetValue", params: ["i32", "i32"], results: ["i32"] },
+  { name: "entryInit", params: ["i32", "i32", "i32"], results: [] },
+  { name: "entryNew", params: ["i32", "i32"], results: ["i32"] },
+  { name: "arraysAsList", params: ["i32"], results: ["i32"] },
+  { name: "arraysSortIntArray", params: ["i32"], results: [] },
+  { name: "arraysSortLongArray", params: ["i32"], results: [] },
+  { name: "arraysSortDoubleArray", params: ["i32"], results: [] },
+  { name: "arraysSortFloatArray", params: ["i32"], results: [] },
+  { name: "arraysSortObjArray", params: ["i32"], results: [] },
+  { name: "arraysToStringInt", params: ["i32"], results: ["i32"] },
+  { name: "arraysToStringLong", params: ["i32"], results: ["i32"] },
+  { name: "arraysToStringDouble", params: ["i32"], results: ["i32"] },
+  { name: "arraysToStringFloat", params: ["i32"], results: ["i32"] },
+  { name: "arraysToStringObj", params: ["i32"], results: ["i32"] },
+  { name: "arraysEqualsInt", params: ["i32", "i32"], results: ["i32"] },
+  { name: "arraysEqualsObj", params: ["i32", "i32"], results: ["i32"] },
+  { name: "collSortList", params: ["i32"], results: [] },
+  { name: "collReverseList", params: ["i32"], results: [] },
+  { name: "collShuffle", params: ["i32", "i32"], results: [] },
+  { name: "collShuffleOwn", params: ["i32"], results: [] },
+  { name: "collEmptyList", params: [], results: ["i32"] },
+  { name: "collSingletonList", params: ["i32"], results: ["i32"] },
+  { name: "objectsRequireNonNull", params: ["i32"], results: ["i32"] },
+  { name: "objectsToStringDef", params: ["i32", "i32"], results: ["i32"] },
+  { name: "objectsHashArray", params: ["i32"], results: ["i32"] },
+  { name: "randomInit0", params: ["i32"], results: [] },
+  { name: "randomInitSeed", params: ["i32", "i64"], results: [] },
+  { name: "randomNextInt", params: ["i32"], results: ["i32"] },
+  { name: "randomNextIntBound", params: ["i32", "i32"], results: ["i32"] },
+  { name: "randomNextLong", params: ["i32"], results: ["i64"] },
+  { name: "randomNextDouble", params: ["i32"], results: ["f64"] },
+  { name: "randomNextFloat", params: ["i32"], results: ["f32"] },
+  { name: "randomNextBoolean", params: ["i32"], results: ["i32"] },
+  { name: "randomNextBytes", params: ["i32", "i32"], results: [] },
+  { name: "tokenizerInit", params: ["i32", "i32"], results: [] },
+  { name: "tokenizerInitDelims", params: ["i32", "i32", "i32"], results: [] },
+  { name: "tokenizerInitDelimsRet", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "tokenizerHasMore", params: ["i32"], results: ["i32"] },
+  { name: "tokenizerNext", params: ["i32"], results: ["i32"] },
+  { name: "tokenizerCount", params: ["i32"], results: ["i32"] },
+  { name: "optionalOf", params: ["i32"], results: ["i32"] },
+  { name: "optionalOfNullable", params: ["i32"], results: ["i32"] },
+  { name: "optionalEmpty", params: [], results: ["i32"] },
+  { name: "optionalIsPresent", params: ["i32"], results: ["i32"] },
+  { name: "optionalGet", params: ["i32"], results: ["i32"] },
+  { name: "optionalOrElse", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintInitStr", params: ["i32", "i32"], results: [] },
+  { name: "bigintInitLong", params: ["i32", "i64"], results: [] },
+  { name: "bigintValueOf", params: ["i64"], results: ["i32"] },
+  { name: "bigintAdd", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintSub", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintMul", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintDiv", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintRem", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintNegate", params: ["i32"], results: ["i32"] },
+  { name: "bigintAbs", params: ["i32"], results: ["i32"] },
+  { name: "bigintCompare", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintSignum", params: ["i32"], results: ["i32"] },
+  { name: "bigintToString", params: ["i32"], results: ["i32"] },
+  { name: "bigintIntValue", params: ["i32"], results: ["i32"] },
+  { name: "bigintLongValue", params: ["i32"], results: ["i64"] },
+  { name: "bigintPow", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintShiftLeft", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bigintShiftRight", params: ["i32", "i32"], results: ["i32"] },
+  { name: "baosInit", params: ["i32"], results: [] },
+  { name: "baosInitCap", params: ["i32", "i32"], results: [] },
+  { name: "baosWriteInt", params: ["i32", "i32"], results: [] },
+  { name: "baosWriteBytes", params: ["i32", "i32"], results: [] },
+  { name: "baosWriteBytesOff", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "baosToArray", params: ["i32"], results: ["i32"] },
+  { name: "baosSize", params: ["i32"], results: ["i32"] },
+  { name: "baosToString", params: ["i32"], results: ["i32"] },
+  { name: "baosReset", params: ["i32"], results: [] },
+  { name: "baisInit", params: ["i32", "i32"], results: [] },
+  { name: "baisInitOff", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "baisRead", params: ["i32"], results: ["i32"] },
+  { name: "baisReadBytes", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "baisAvailable", params: ["i32"], results: ["i32"] },
+  { name: "baisSkip", params: ["i32", "i64"], results: ["i64"] },
+  { name: "sreaderInit", params: ["i32", "i32"], results: [] },
+  { name: "sreaderRead", params: ["i32"], results: ["i32"] },
+  { name: "sreaderReadChars", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "sreaderReady", params: ["i32"], results: ["i32"] },
+  { name: "swriterInit", params: ["i32"], results: [] },
+  { name: "swriterWriteStr", params: ["i32", "i32"], results: [] },
+  { name: "swriterWriteInt", params: ["i32", "i32"], results: [] },
+  { name: "swriterWriteChars", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "swriterString", params: ["i32"], results: ["i32"] },
+  { name: "breaderInit", params: ["i32", "i32"], results: [] },
+  { name: "breaderReadLine", params: ["i32"], results: ["i32"] },
+  { name: "breaderReadChar", params: ["i32"], results: ["i32"] },
+  { name: "pwriterInitStream", params: ["i32", "i32"], results: [] },
+  { name: "pwriterInitWriter", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintStr", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintInt", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintLong", params: ["i32", "i64"], results: [] },
+  { name: "pwriterPrintDouble", params: ["i32", "f64"], results: [] },
+  { name: "pwriterPrintBool", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintChar", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintObj", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintlnStr", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintlnInt", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintlnLong", params: ["i32", "i64"], results: [] },
+  { name: "pwriterPrintlnDouble", params: ["i32", "f64"], results: [] },
+  { name: "pwriterPrintlnBool", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintlnChar", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintlnObj", params: ["i32", "i32"], results: [] },
+  { name: "pwriterPrintln0", params: ["i32"], results: [] },  { name: "listAddLast", params: ["i32", "i32"], results: [] },
+  { name: "tokenizerNextDelims", params: ["i32", "i32"], results: ["i32"] },
+  { name: "swriterWriteFullArray", params: ["i32", "i32"], results: [] },
+  { name: "swriterGetBuffer", params: ["i32"], results: ["i32"] },
 ];
 
 const HOST_INDEX = new Map(HOST_IMPORTS.map((h, i) => [h.name, i]));
@@ -1031,8 +1400,422 @@ export function classifyExternalCall(owner: string, name: string, desc: string, 
     case "java/lang/Character#toLowerCase(I)I": return host("charToLower");
     // Object methods reached via dispatch fallback (not direct classify)
     case "java/lang/Object#toString()Ljava/lang/String;": return host("objToString");
-    case "java/lang/Object#hashCode()I": return inline("identityHash");
-    case "java/lang/Object#equals(Ljava/lang/Object;)Z": return inline("equalsIdentity");
+    case "java/lang/Object#hashCode()I": return host("objHashCode");
+    case "java/lang/Object#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Integer#hashCode()I": return inline("unboxI32");
+    case "java/lang/Character#hashCode()I": return inline("unboxI32");
+    case "java/lang/Short#hashCode()I": return inline("unboxI32");
+    case "java/lang/Byte#hashCode()I": return inline("unboxI32");
+    case "java/lang/Long#hashCode()I": return host("longHashCode");
+    case "java/lang/Boolean#hashCode()I": return host("boolHashCode");
+    case "java/lang/Float#hashCode()I": return host("floatHashCode");
+    case "java/lang/Double#hashCode()I": return host("doubleHashCode");
+    case "java/util/LinkedList#push(Ljava/lang/Object;)V": return host("listAddFirst");
+    case "java/util/LinkedList#pop()Ljava/lang/Object;": return host("listRemoveFirst");
+    case "java/util/Deque#push(Ljava/lang/Object;)V": return host("listAddFirst");
+    case "java/util/Deque#pop()Ljava/lang/Object;": return host("listRemoveFirst");
+    case "java/lang/Integer#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Long#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Boolean#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Float#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Double#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Character#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Byte#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Short#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/String#getBytes()[B": return host("strGetBytes");
+    case "java/lang/String#getBytes(Ljava/lang/String;)[B": return host("strGetBytes");
+    // --- classlib: collections / io / util (TeaVM-style pseudo-classes) ---
+    case "java/lang/Object#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/ArrayList#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/LinkedList#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/Arrays$ArrayList#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/HashMap#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/LinkedHashMap#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/HashSet#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/LinkedHashSet#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/HashMap$KeySet#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/HashMap$Values#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/HashMap$EntrySet#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/List#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/Map#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/Set#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/Collection#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/AbstractMap$SimpleEntry#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/Optional#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/Random#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/StringTokenizer#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/io/ByteArrayInputStream#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/io/StringReader#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/io/BufferedReader#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/io/PrintWriter#equals(Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/lang/Object#hashCode()I": return host("objHashCode");
+    case "java/util/ArrayList#hashCode()I": return host("objHashCode");
+    case "java/util/LinkedList#hashCode()I": return host("objHashCode");
+    case "java/util/Arrays$ArrayList#hashCode()I": return host("objHashCode");
+    case "java/util/HashMap#hashCode()I": return host("objHashCode");
+    case "java/util/LinkedHashMap#hashCode()I": return host("objHashCode");
+    case "java/util/HashSet#hashCode()I": return host("objHashCode");
+    case "java/util/LinkedHashSet#hashCode()I": return host("objHashCode");
+    case "java/util/HashMap$KeySet#hashCode()I": return host("objHashCode");
+    case "java/util/HashMap$Values#hashCode()I": return host("objHashCode");
+    case "java/util/HashMap$EntrySet#hashCode()I": return host("objHashCode");
+    case "java/util/List#hashCode()I": return host("objHashCode");
+    case "java/util/Map#hashCode()I": return host("objHashCode");
+    case "java/util/Set#hashCode()I": return host("objHashCode");
+    case "java/util/Collection#hashCode()I": return host("objHashCode");
+    case "java/util/AbstractMap$SimpleEntry#hashCode()I": return host("objHashCode");
+    case "java/util/Optional#hashCode()I": return host("objHashCode");
+    case "java/util/Random#hashCode()I": return host("objHashCode");
+    case "java/util/StringTokenizer#hashCode()I": return host("objHashCode");
+    case "java/io/ByteArrayInputStream#hashCode()I": return host("objHashCode");
+    case "java/io/StringReader#hashCode()I": return host("objHashCode");
+    case "java/io/BufferedReader#hashCode()I": return host("objHashCode");
+    case "java/io/PrintWriter#hashCode()I": return host("objHashCode");
+    case "java/lang/Object#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/ArrayList#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/LinkedList#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/Arrays$ArrayList#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/HashMap#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/LinkedHashMap#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/HashSet#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/LinkedHashSet#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/HashMap$KeySet#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/HashMap$Values#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/HashMap$EntrySet#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/List#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/Map#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/Set#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/Collection#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/AbstractMap$SimpleEntry#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/Optional#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/Random#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/StringTokenizer#toString()Ljava/lang/String;": return host("objToString");
+    case "java/io/ByteArrayInputStream#toString()Ljava/lang/String;": return host("objToString");
+    case "java/io/StringReader#toString()Ljava/lang/String;": return host("objToString");
+    case "java/io/BufferedReader#toString()Ljava/lang/String;": return host("objToString");
+    case "java/io/PrintWriter#toString()Ljava/lang/String;": return host("objToString");
+    case "java/util/ArrayList#add(Ljava/lang/Object;)Z": return host("listAdd");
+    case "java/util/LinkedList#add(Ljava/lang/Object;)Z": return host("listAdd");
+    case "java/util/Arrays$ArrayList#add(Ljava/lang/Object;)Z": return host("listAdd");
+    case "java/util/List#add(Ljava/lang/Object;)Z": return host("listAdd");
+    case "java/util/Collection#add(Ljava/lang/Object;)Z": return host("listAdd");
+    case "java/util/ArrayList#size()I": return host("listSize");
+    case "java/util/LinkedList#size()I": return host("listSize");
+    case "java/util/Arrays$ArrayList#size()I": return host("listSize");
+    case "java/util/List#size()I": return host("listSize");
+    case "java/util/Collection#size()I": return host("listSize");
+    case "java/util/ArrayList#isEmpty()Z": return host("listIsEmpty");
+    case "java/util/LinkedList#isEmpty()Z": return host("listIsEmpty");
+    case "java/util/Arrays$ArrayList#isEmpty()Z": return host("listIsEmpty");
+    case "java/util/List#isEmpty()Z": return host("listIsEmpty");
+    case "java/util/Collection#isEmpty()Z": return host("listIsEmpty");
+    case "java/util/ArrayList#contains(Ljava/lang/Object;)Z": return host("listContains");
+    case "java/util/LinkedList#contains(Ljava/lang/Object;)Z": return host("listContains");
+    case "java/util/Arrays$ArrayList#contains(Ljava/lang/Object;)Z": return host("listContains");
+    case "java/util/List#contains(Ljava/lang/Object;)Z": return host("listContains");
+    case "java/util/Collection#contains(Ljava/lang/Object;)Z": return host("listContains");
+    case "java/util/ArrayList#clear()V": return host("listClear");
+    case "java/util/LinkedList#clear()V": return host("listClear");
+    case "java/util/Arrays$ArrayList#clear()V": return host("listClear");
+    case "java/util/List#clear()V": return host("listClear");
+    case "java/util/Collection#clear()V": return host("listClear");
+    case "java/util/ArrayList#iterator()Ljava/util/Iterator;": return host("listIterator");
+    case "java/util/LinkedList#iterator()Ljava/util/Iterator;": return host("listIterator");
+    case "java/util/Arrays$ArrayList#iterator()Ljava/util/Iterator;": return host("listIterator");
+    case "java/util/List#iterator()Ljava/util/Iterator;": return host("listIterator");
+    case "java/util/Collection#iterator()Ljava/util/Iterator;": return host("listIterator");
+    case "java/util/ArrayList#toArray()[Ljava/lang/Object;": return host("listToArray");
+    case "java/util/LinkedList#toArray()[Ljava/lang/Object;": return host("listToArray");
+    case "java/util/Arrays$ArrayList#toArray()[Ljava/lang/Object;": return host("listToArray");
+    case "java/util/List#toArray()[Ljava/lang/Object;": return host("listToArray");
+    case "java/util/Collection#toArray()[Ljava/lang/Object;": return host("listToArray");
+    case "java/util/ArrayList#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/LinkedList#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/Arrays$ArrayList#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/List#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/Collection#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/ArrayList#add(ILjava/lang/Object;)V": return host("listAddAt");
+    case "java/util/LinkedList#add(ILjava/lang/Object;)V": return host("listAddAt");
+    case "java/util/Arrays$ArrayList#add(ILjava/lang/Object;)V": return host("listAddAt");
+    case "java/util/List#add(ILjava/lang/Object;)V": return host("listAddAt");
+    case "java/util/ArrayList#get(ILjava/lang/Object;)Ljava/lang/Object;": return host("listGet");
+    case "java/util/LinkedList#get(ILjava/lang/Object;)Ljava/lang/Object;": return host("listGet");
+    case "java/util/Arrays$ArrayList#get(ILjava/lang/Object;)Ljava/lang/Object;": return host("listGet");
+    case "java/util/ArrayList#get(I)Ljava/lang/Object;": return host("listGet");
+    case "java/util/LinkedList#get(I)Ljava/lang/Object;": return host("listGet");
+    case "java/util/Arrays$ArrayList#get(I)Ljava/lang/Object;": return host("listGet");
+    case "java/util/List#get(I)Ljava/lang/Object;": return host("listGet");
+    case "java/util/ArrayList#set(ILjava/lang/Object;)Ljava/lang/Object;": return host("listSet");
+    case "java/util/LinkedList#set(ILjava/lang/Object;)Ljava/lang/Object;": return host("listSet");
+    case "java/util/Arrays$ArrayList#set(ILjava/lang/Object;)Ljava/lang/Object;": return host("listSet");
+    case "java/util/List#set(ILjava/lang/Object;)Ljava/lang/Object;": return host("listSet");
+    case "java/util/ArrayList#remove(I)Ljava/lang/Object;": return host("listRemoveAt");
+    case "java/util/LinkedList#remove(I)Ljava/lang/Object;": return host("listRemoveAt");
+    case "java/util/Arrays$ArrayList#remove(I)Ljava/lang/Object;": return host("listRemoveAt");
+    case "java/util/List#remove(I)Ljava/lang/Object;": return host("listRemoveAt");
+    case "java/util/ArrayList#remove(Ljava/lang/Object;)Z": return host("listRemoveObj");
+    case "java/util/LinkedList#remove(Ljava/lang/Object;)Z": return host("listRemoveObj");
+    case "java/util/Arrays$ArrayList#remove(Ljava/lang/Object;)Z": return host("listRemoveObj");
+    case "java/util/List#remove(Ljava/lang/Object;)Z": return host("listRemoveObj");
+    case "java/util/ArrayList#indexOf(Ljava/lang/Object;)I": return host("listIndexOf");
+    case "java/util/LinkedList#indexOf(Ljava/lang/Object;)I": return host("listIndexOf");
+    case "java/util/Arrays$ArrayList#indexOf(Ljava/lang/Object;)I": return host("listIndexOf");
+    case "java/util/List#indexOf(Ljava/lang/Object;)I": return host("listIndexOf");
+    case "java/util/ArrayList#lastIndexOf(Ljava/lang/Object;)I": return host("listLastIndexOf");
+    case "java/util/LinkedList#lastIndexOf(Ljava/lang/Object;)I": return host("listLastIndexOf");
+    case "java/util/Arrays$ArrayList#lastIndexOf(Ljava/lang/Object;)I": return host("listLastIndexOf");
+    case "java/util/List#lastIndexOf(Ljava/lang/Object;)I": return host("listLastIndexOf");
+    case "java/util/ArrayList#listIterator()Ljava/util/ListIterator;": return host("listListIterator");
+    case "java/util/LinkedList#listIterator()Ljava/util/ListIterator;": return host("listListIterator");
+    case "java/util/Arrays$ArrayList#listIterator()Ljava/util/ListIterator;": return host("listListIterator");
+    case "java/util/List#listIterator()Ljava/util/ListIterator;": return host("listListIterator");
+    case "java/util/ArrayList#listIterator(I)Ljava/util/ListIterator;": return host("listListIteratorIdx");
+    case "java/util/LinkedList#listIterator(I)Ljava/util/ListIterator;": return host("listListIteratorIdx");
+    case "java/util/Arrays$ArrayList#listIterator(I)Ljava/util/ListIterator;": return host("listListIteratorIdx");
+    case "java/util/List#listIterator(I)Ljava/util/ListIterator;": return host("listListIteratorIdx");
+    case "java/util/ArrayList#subList(II)Ljava/util/List;": return host("listSubList");
+    case "java/util/LinkedList#subList(II)Ljava/util/List;": return host("listSubList");
+    case "java/util/Arrays$ArrayList#subList(II)Ljava/util/List;": return host("listSubList");
+    case "java/util/List#subList(II)Ljava/util/List;": return host("listSubList");
+    case "java/util/ArrayList#ensureCapacity(I)V": return host("listEnsure");
+    case "java/util/LinkedList#ensureCapacity(I)V": return host("listEnsure");
+    case "java/util/Arrays$ArrayList#ensureCapacity(I)V": return host("listEnsure");
+    case "java/util/List#ensureCapacity(I)V": return host("listEnsure");
+    case "java/util/ArrayList#trimToSize()V": return host("listTrim");
+    case "java/util/LinkedList#trimToSize()V": return host("listTrim");
+    case "java/util/Arrays$ArrayList#trimToSize()V": return host("listTrim");
+    case "java/util/List#trimToSize()V": return host("listTrim");
+    case "java/util/LinkedList#getFirst()Ljava/lang/Object;": return host("listGetFirst");
+    case "java/util/LinkedList#getLast()Ljava/lang/Object;": return host("listGetLast");
+    case "java/util/LinkedList#addFirst(Ljava/lang/Object;)V": return host("listAddFirst");
+    case "java/util/LinkedList#addLast(Ljava/lang/Object;)V": return host("listAddLast");
+    case "java/util/LinkedList#removeFirst()Ljava/lang/Object;": return host("listRemoveFirst");
+    case "java/util/LinkedList#removeLast()Ljava/lang/Object;": return host("listRemoveLast");
+    case "java/util/LinkedList#removeFirstOccurrence(Ljava/lang/Object;)Z": return host("listRemoveObj");
+    case "java/util/LinkedList#pollFirst()Ljava/lang/Object;": return host("listRemoveFirst");
+    case "java/util/LinkedList#pollLast()Ljava/lang/Object;": return host("listRemoveLast");
+    case "java/util/LinkedList#peekFirst()Ljava/lang/Object;": return host("listGetFirst");
+    case "java/util/LinkedList#peekLast()Ljava/lang/Object;": return host("listGetLast");
+    case "java/util/HashMap#put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;": return host("mapPut");
+    case "java/util/LinkedHashMap#put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;": return host("mapPut");
+    case "java/util/Map#put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;": return host("mapPut");
+    case "java/util/HashMap#get(Ljava/lang/Object;)Ljava/lang/Object;": return host("mapGet");
+    case "java/util/LinkedHashMap#get(Ljava/lang/Object;)Ljava/lang/Object;": return host("mapGet");
+    case "java/util/Map#get(Ljava/lang/Object;)Ljava/lang/Object;": return host("mapGet");
+    case "java/util/HashMap#getOrDefault(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;": return host("mapGetOrDefault");
+    case "java/util/LinkedHashMap#getOrDefault(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;": return host("mapGetOrDefault");
+    case "java/util/Map#getOrDefault(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;": return host("mapGetOrDefault");
+    case "java/util/HashMap#containsKey(Ljava/lang/Object;)Z": return host("mapContainsKey");
+    case "java/util/LinkedHashMap#containsKey(Ljava/lang/Object;)Z": return host("mapContainsKey");
+    case "java/util/Map#containsKey(Ljava/lang/Object;)Z": return host("mapContainsKey");
+    case "java/util/HashMap#containsValue(Ljava/lang/Object;)Z": return host("mapContainsValue");
+    case "java/util/LinkedHashMap#containsValue(Ljava/lang/Object;)Z": return host("mapContainsValue");
+    case "java/util/Map#containsValue(Ljava/lang/Object;)Z": return host("mapContainsValue");
+    case "java/util/HashMap#remove(Ljava/lang/Object;)Ljava/lang/Object;": return host("mapRemove");
+    case "java/util/LinkedHashMap#remove(Ljava/lang/Object;)Ljava/lang/Object;": return host("mapRemove");
+    case "java/util/Map#remove(Ljava/lang/Object;)Ljava/lang/Object;": return host("mapRemove");
+    case "java/util/HashMap#size()I": return host("mapSize");
+    case "java/util/LinkedHashMap#size()I": return host("mapSize");
+    case "java/util/Map#size()I": return host("mapSize");
+    case "java/util/HashMap#isEmpty()Z": return host("mapIsEmpty");
+    case "java/util/LinkedHashMap#isEmpty()Z": return host("mapIsEmpty");
+    case "java/util/Map#isEmpty()Z": return host("mapIsEmpty");
+    case "java/util/HashMap#clear()V": return host("mapClear");
+    case "java/util/LinkedHashMap#clear()V": return host("mapClear");
+    case "java/util/Map#clear()V": return host("mapClear");
+    case "java/util/HashMap#putAll(Ljava/util/Map;)V": return host("mapPutAll");
+    case "java/util/LinkedHashMap#putAll(Ljava/util/Map;)V": return host("mapPutAll");
+    case "java/util/Map#putAll(Ljava/util/Map;)V": return host("mapPutAll");
+    case "java/util/HashMap#keySet()Ljava/util/Set;": return host("mapKeySet");
+    case "java/util/LinkedHashMap#keySet()Ljava/util/Set;": return host("mapKeySet");
+    case "java/util/Map#keySet()Ljava/util/Set;": return host("mapKeySet");
+    case "java/util/HashMap#values()Ljava/util/Collection;": return host("mapValues");
+    case "java/util/LinkedHashMap#values()Ljava/util/Collection;": return host("mapValues");
+    case "java/util/Map#values()Ljava/util/Collection;": return host("mapValues");
+    case "java/util/HashMap#entrySet()Ljava/util/Set;": return host("mapEntrySet");
+    case "java/util/LinkedHashMap#entrySet()Ljava/util/Set;": return host("mapEntrySet");
+    case "java/util/Map#entrySet()Ljava/util/Set;": return host("mapEntrySet");
+    case "java/util/Map#entry(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map$Entry;": return host("entryNew");
+    case "java/util/HashSet#add(Ljava/lang/Object;)Z": return host("setAdd");
+    case "java/util/LinkedHashSet#add(Ljava/lang/Object;)Z": return host("setAdd");
+    case "java/util/Set#add(Ljava/lang/Object;)Z": return host("setAdd");
+    case "java/util/HashSet#contains(Ljava/lang/Object;)Z": return host("setContains");
+    case "java/util/LinkedHashSet#contains(Ljava/lang/Object;)Z": return host("setContains");
+    case "java/util/Set#contains(Ljava/lang/Object;)Z": return host("setContains");
+    case "java/util/HashSet#remove(Ljava/lang/Object;)Z": return host("setRemoveElem");
+    case "java/util/LinkedHashSet#remove(Ljava/lang/Object;)Z": return host("setRemoveElem");
+    case "java/util/Set#remove(Ljava/lang/Object;)Z": return host("setRemoveElem");
+    case "java/util/HashSet#size()I": return host("setSize");
+    case "java/util/LinkedHashSet#size()I": return host("setSize");
+    case "java/util/Set#size()I": return host("setSize");
+    case "java/util/HashSet#isEmpty()Z": return host("setIsEmpty");
+    case "java/util/LinkedHashSet#isEmpty()Z": return host("setIsEmpty");
+    case "java/util/Set#isEmpty()Z": return host("setIsEmpty");
+    case "java/util/HashSet#clear()V": return host("setClear");
+    case "java/util/LinkedHashSet#clear()V": return host("setClear");
+    case "java/util/Set#clear()V": return host("setClear");
+    case "java/util/HashSet#iterator()Ljava/util/Iterator;": return host("setIterator");
+    case "java/util/LinkedHashSet#iterator()Ljava/util/Iterator;": return host("setIterator");
+    case "java/util/Set#iterator()Ljava/util/Iterator;": return host("setIterator");
+    case "java/util/HashSet#toArray()[Ljava/lang/Object;": return host("setToArray");
+    case "java/util/LinkedHashSet#toArray()[Ljava/lang/Object;": return host("setToArray");
+    case "java/util/Set#toArray()[Ljava/lang/Object;": return host("setToArray");
+    case "java/util/HashSet#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/LinkedHashSet#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/Set#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/HashMap$KeySet#size()I": return host("setSize");
+    case "java/util/HashMap$Values#size()I": return host("setSize");
+    case "java/util/HashMap$EntrySet#size()I": return host("setSize");
+    case "java/util/HashMap$KeySet#isEmpty()Z": return host("setIsEmpty");
+    case "java/util/HashMap$Values#isEmpty()Z": return host("setIsEmpty");
+    case "java/util/HashMap$EntrySet#isEmpty()Z": return host("setIsEmpty");
+    case "java/util/HashMap$KeySet#clear()V": return host("viewClear");
+    case "java/util/HashMap$Values#clear()V": return host("viewClear");
+    case "java/util/HashMap$EntrySet#clear()V": return host("viewClear");
+    case "java/util/HashMap$KeySet#contains(Ljava/lang/Object;)Z": return host("viewContains");
+    case "java/util/HashMap$Values#contains(Ljava/lang/Object;)Z": return host("viewContains");
+    case "java/util/HashMap$EntrySet#contains(Ljava/lang/Object;)Z": return host("viewContains");
+    case "java/util/HashMap$KeySet#iterator()Ljava/util/Iterator;": return host("viewIterator");
+    case "java/util/HashMap$Values#iterator()Ljava/util/Iterator;": return host("viewIterator");
+    case "java/util/HashMap$EntrySet#iterator()Ljava/util/Iterator;": return host("viewIterator");
+    case "java/util/HashMap$KeySet#toArray()[Ljava/lang/Object;": return host("setToArray");
+    case "java/util/HashMap$Values#toArray()[Ljava/lang/Object;": return host("setToArray");
+    case "java/util/HashMap$EntrySet#toArray()[Ljava/lang/Object;": return host("setToArray");
+    case "java/util/HashMap$KeySet#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/HashMap$Values#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/util/HashMap$EntrySet#toArray([Ljava/lang/Object;)[Ljava/lang/Object;": return host("collToArrayInto");
+    case "java/lang/Iterable#iterator()Ljava/util/Iterator;": return host("iterableIterator");
+    case "java/util/Iterator#hasNext()Z": return host("iterHasNext");
+    case "java/util/Iterator#next()Ljava/lang/Object;": return host("iterNext");
+    case "java/util/Iterator#remove()V": return host("iterRemove");
+    case "java/util/ListIterator#hasNext()Z": return host("iterHasNext");
+    case "java/util/ListIterator#next()Ljava/lang/Object;": return host("iterNext");
+    case "java/util/ListIterator#remove()V": return host("iterRemove");
+    case "java/util/ListIterator#hasPrevious()Z": return host("iterHasPrev");
+    case "java/util/ListIterator#previous()Ljava/lang/Object;": return host("iterPrev");
+    case "java/util/ListIterator#nextIndex()I": return host("iterNextIndex");
+    case "java/util/ListIterator#previousIndex()I": return host("iterPrevIndex");
+    case "java/util/ListIterator#set(Ljava/lang/Object;)V": return host("iterSet");
+    case "java/util/ListIterator#add(Ljava/lang/Object;)V": return host("iterAdd");
+    case "java/util/Enumeration#hasMoreElements()Z": return host("tokenizerHasMore");
+    case "java/util/Enumeration#nextElement()Ljava/lang/Object;": return host("tokenizerNext");
+    case "java/util/Map$Entry#getKey()Ljava/lang/Object;": return host("entryGetKey");
+    case "java/util/AbstractMap$SimpleEntry#getKey()Ljava/lang/Object;": return host("entryGetKey");
+    case "java/util/Map$Entry#getValue()Ljava/lang/Object;": return host("entryGetValue");
+    case "java/util/AbstractMap$SimpleEntry#getValue()Ljava/lang/Object;": return host("entryGetValue");
+    case "java/util/Map$Entry#setValue(Ljava/lang/Object;)Ljava/lang/Object;": return host("entrySetValue");
+    case "java/util/AbstractMap$SimpleEntry#setValue(Ljava/lang/Object;)Ljava/lang/Object;": return host("entrySetValue");
+    case "java/util/Arrays#asList([Ljava/lang/Object;)Ljava/util/List;": return host("arraysAsList");
+    case "java/util/Arrays#sort([I)V": return host("arraysSortIntArray");
+    case "java/util/Arrays#sort([J)V": return host("arraysSortLongArray");
+    case "java/util/Arrays#sort([D)V": return host("arraysSortDoubleArray");
+    case "java/util/Arrays#sort([F)V": return host("arraysSortFloatArray");
+    case "java/util/Arrays#sort([Ljava/lang/Object;)V": return host("arraysSortObjArray");
+    case "java/util/Arrays#toString([I)Ljava/lang/String;": return host("arraysToStringInt");
+    case "java/util/Arrays#toString([J)Ljava/lang/String;": return host("arraysToStringLong");
+    case "java/util/Arrays#toString([D)Ljava/lang/String;": return host("arraysToStringDouble");
+    case "java/util/Arrays#toString([F)Ljava/lang/String;": return host("arraysToStringFloat");
+    case "java/util/Arrays#toString([Ljava/lang/Object;)Ljava/lang/String;": return host("arraysToStringObj");
+    case "java/util/Arrays#equals([I[I)Z": return host("arraysEqualsInt");
+    case "java/util/Arrays#equals([Ljava/lang/Object;[Ljava/lang/Object;)Z": return host("arraysEqualsObj");
+    case "java/util/Collections#sort(Ljava/util/List;)V": return host("collSortList");
+    case "java/util/Collections#reverse(Ljava/util/List;)V": return host("collReverseList");
+    case "java/util/Collections#shuffle(Ljava/util/List;Ljava/util/Random;)V": return host("collShuffle");
+    case "java/util/Collections#shuffle(Ljava/util/List;)V": return host("collShuffleOwn");
+    case "java/util/Collections#emptyList()Ljava/util/List;": return host("collEmptyList");
+    case "java/util/Collections#singletonList(Ljava/lang/Object;)Ljava/util/List;": return host("collSingletonList");
+    case "java/util/Objects#equals(Ljava/lang/Object;Ljava/lang/Object;)Z": return host("objEquals");
+    case "java/util/Objects#hashCode(Ljava/lang/Object;)I": return host("objHashCode");
+    case "java/util/Objects#hash([Ljava/lang/Object;)I": return host("objectsHashArray");
+    case "java/util/Objects#requireNonNull(Ljava/lang/Object;)Ljava/lang/Object;": return host("objectsRequireNonNull");
+    case "java/util/Objects#toString(Ljava/lang/Object;)Ljava/lang/String;": return host("objToString");
+    case "java/util/Objects#toString(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;": return host("objectsToStringDef");
+    case "java/lang/System#arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V": return host("systemArraycopy");
+    case "java/lang/System#currentTimeMillis()J": return host("systemCurrentTimeMillis");
+    case "java/lang/System#nanoTime()J": return host("systemNanoTime");
+    case "java/lang/System#identityHashCode(Ljava/lang/Object;)I": return inline("identityHash");
+    case "java/util/Random#nextInt()I": return host("randomNextInt");
+    case "java/util/Random#nextInt(I)I": return host("randomNextIntBound");
+    case "java/util/Random#nextLong()J": return host("randomNextLong");
+    case "java/util/Random#nextDouble()D": return host("randomNextDouble");
+    case "java/util/Random#nextFloat()F": return host("randomNextFloat");
+    case "java/util/Random#nextBoolean()Z": return host("randomNextBoolean");
+    case "java/util/Random#nextBytes([B)V": return host("randomNextBytes");
+    case "java/util/StringTokenizer#hasMoreTokens()Z": return host("tokenizerHasMore");
+    case "java/util/StringTokenizer#nextToken()Ljava/lang/String;": return host("tokenizerNext");
+    case "java/util/StringTokenizer#nextToken(Ljava/lang/String;)Ljava/lang/String;": return host("tokenizerNextDelims");
+    case "java/util/StringTokenizer#countTokens()I": return host("tokenizerCount");
+    case "java/util/StringTokenizer#nextElement()Ljava/lang/Object;": return host("tokenizerNext");
+    case "java/util/StringTokenizer#hasMoreElements()Z": return host("tokenizerHasMore");
+    case "java/util/Optional#of(Ljava/lang/Object;)Ljava/util/Optional;": return host("optionalOf");
+    case "java/util/Optional#ofNullable(Ljava/lang/Object;)Ljava/util/Optional;": return host("optionalOfNullable");
+    case "java/util/Optional#empty()Ljava/util/Optional;": return host("optionalEmpty");
+    case "java/util/Optional#isPresent()Z": return host("optionalIsPresent");
+    case "java/util/Optional#get()Ljava/lang/Object;": return host("optionalGet");
+    case "java/util/Optional#orElse(Ljava/lang/Object;)Ljava/lang/Object;": return host("optionalOrElse");
+    case "java/math/BigInteger#valueOf(J)Ljava/math/BigInteger;": return host("bigintValueOf");
+    case "java/math/BigInteger#add(Ljava/math/BigInteger;)Ljava/math/BigInteger;": return host("bigintAdd");
+    case "java/math/BigInteger#subtract(Ljava/math/BigInteger;)Ljava/math/BigInteger;": return host("bigintSub");
+    case "java/math/BigInteger#multiply(Ljava/math/BigInteger;)Ljava/math/BigInteger;": return host("bigintMul");
+    case "java/math/BigInteger#divide(Ljava/math/BigInteger;)Ljava/math/BigInteger;": return host("bigintDiv");
+    case "java/math/BigInteger#remainder(Ljava/math/BigInteger;)Ljava/math/BigInteger;": return host("bigintRem");
+    case "java/math/BigInteger#negate()Ljava/math/BigInteger;": return host("bigintNegate");
+    case "java/math/BigInteger#abs()Ljava/math/BigInteger;": return host("bigintAbs");
+    case "java/math/BigInteger#compareTo(Ljava/math/BigInteger;)I": return host("bigintCompare");
+    case "java/math/BigInteger#signum()I": return host("bigintSignum");
+    case "java/math/BigInteger#toString()Ljava/lang/String;": return host("bigintToString");
+    case "java/math/BigInteger#intValue()I": return host("bigintIntValue");
+    case "java/math/BigInteger#longValue()J": return host("bigintLongValue");
+    case "java/math/BigInteger#pow(I)Ljava/math/BigInteger;": return host("bigintPow");
+    case "java/math/BigInteger#shiftLeft(I)Ljava/math/BigInteger;": return host("bigintShiftLeft");
+    case "java/math/BigInteger#shiftRight(I)Ljava/math/BigInteger;": return host("bigintShiftRight");
+    case "java/io/ByteArrayOutputStream#write(I)V": return host("baosWriteInt");
+    case "java/io/ByteArrayOutputStream#write([B)V": return host("baosWriteBytes");
+    case "java/io/ByteArrayOutputStream#write([BII)V": return host("baosWriteBytesOff");
+    case "java/io/ByteArrayOutputStream#toByteArray()[B": return host("baosToArray");
+    case "java/io/ByteArrayOutputStream#size()I": return host("baosSize");
+    case "java/io/ByteArrayOutputStream#toString()Ljava/lang/String;": return host("baosToString");
+    case "java/io/ByteArrayOutputStream#reset()V": return host("baosReset");
+    case "java/io/ByteArrayOutputStream#flush()V": return { type: "noop" };
+    case "java/io/ByteArrayInputStream#read()I": return host("baisRead");
+    case "java/io/ByteArrayInputStream#read([B)I": return host("baisReadBytes");
+    case "java/io/ByteArrayInputStream#read([BII)I": return host("baisReadBytes");
+    case "java/io/ByteArrayInputStream#available()I": return host("baisAvailable");
+    case "java/io/ByteArrayInputStream#skip(J)J": return host("baisSkip");
+    case "java/io/ByteArrayInputStream#close()V": return { type: "noop" };
+    case "java/io/StringReader#read()I": return host("sreaderRead");
+    case "java/io/StringReader#read([C)I": return host("sreaderReadChars");
+    case "java/io/StringReader#read([CII)I": return host("sreaderReadChars");
+    case "java/io/StringReader#ready()Z": return host("sreaderReady");
+    case "java/io/StringReader#close()V": return { type: "noop" };
+    case "java/io/StringWriter#write(Ljava/lang/String;)V": return host("swriterWriteStr");
+    case "java/io/StringWriter#write(I)V": return host("swriterWriteInt");
+    case "java/io/StringWriter#write([CII)V": return host("swriterWriteChars");
+    case "java/io/StringWriter#write([C)V": return host("swriterWriteFullArray");
+    case "java/io/StringWriter#toString()Ljava/lang/String;": return host("swriterString");
+    case "java/io/StringWriter#flush()V": return { type: "noop" };
+    case "java/io/StringWriter#close()V": return { type: "noop" };
+    case "java/io/StringWriter#getBuffer()Ljava/lang/StringBuilder;": return host("swriterGetBuffer");
+    case "java/io/BufferedReader#readLine()Ljava/lang/String;": return host("breaderReadLine");
+    case "java/io/BufferedReader#read()I": return host("breaderReadChar");
+    case "java/io/BufferedReader#close()V": return { type: "noop" };
+    case "java/io/PrintWriter#print(Ljava/lang/String;)V": return host("pwriterPrintStr");
+    case "java/io/PrintWriter#print(I)V": return host("pwriterPrintInt");
+    case "java/io/PrintWriter#print(J)V": return host("pwriterPrintLong");
+    case "java/io/PrintWriter#print(D)V": return host("pwriterPrintDouble");
+    case "java/io/PrintWriter#print(Z)V": return host("pwriterPrintBool");
+    case "java/io/PrintWriter#print(C)V": return host("pwriterPrintChar");
+    case "java/io/PrintWriter#print(Ljava/lang/Object;)V": return host("pwriterPrintObj");
+    case "java/io/PrintWriter#println(Ljava/lang/String;)V": return host("pwriterPrintlnStr");
+    case "java/io/PrintWriter#println(I)V": return host("pwriterPrintlnInt");
+    case "java/io/PrintWriter#println(J)V": return host("pwriterPrintlnLong");
+    case "java/io/PrintWriter#println(D)V": return host("pwriterPrintlnDouble");
+    case "java/io/PrintWriter#println(Z)V": return host("pwriterPrintlnBool");
+    case "java/io/PrintWriter#println(C)V": return host("pwriterPrintlnChar");
+    case "java/io/PrintWriter#println(Ljava/lang/Object;)V": return host("pwriterPrintlnObj");
+    case "java/io/PrintWriter#println()V": return host("pwriterPrintln0");
+    case "java/io/PrintWriter#flush()V": return { type: "noop" };
+    case "java/io/PrintWriter#close()V": return { type: "noop" };
     // PrintStream (System.out / System.err)
     default:
       break;
@@ -1391,6 +2174,38 @@ export function classifyCtor(owner: string, desc: string): CallPlan {
     case "java/lang/Long#<init>(J)V": return { type: "host", importName: "initBoxLong" };
     case "java/lang/Float#<init>(F)V": return { type: "host", importName: "initBoxFloat" };
     case "java/lang/Double#<init>(D)V": return { type: "host", importName: "initBoxDouble" };
+    case "java/util/ArrayList#<init>()V": return { type: "host", importName: "listInit" };
+    case "java/util/ArrayList#<init>(I)V": return { type: "host", importName: "listInitCap" };
+    case "java/util/ArrayList#<init>(Ljava/util/Collection;)V": return { type: "host", importName: "listInitColl" };
+    case "java/util/LinkedList#<init>()V": return { type: "host", importName: "listInit" };
+    case "java/util/LinkedList#<init>(Ljava/util/Collection;)V": return { type: "host", importName: "listInitColl" };
+    case "java/util/HashMap#<init>()V": return { type: "host", importName: "mapInit" };
+    case "java/util/HashMap#<init>(I)V": return { type: "host", importName: "mapInitCap" };
+    case "java/util/HashMap#<init>(Ljava/util/Map;)V": return { type: "host", importName: "mapInitColl" };
+    case "java/util/LinkedHashMap#<init>()V": return { type: "host", importName: "mapInit" };
+    case "java/util/LinkedHashMap#<init>(I)V": return { type: "host", importName: "mapInitCap" };
+    case "java/util/LinkedHashMap#<init>(Ljava/util/Map;)V": return { type: "host", importName: "mapInitColl" };
+    case "java/util/HashSet#<init>()V": return { type: "host", importName: "setInit" };
+    case "java/util/HashSet#<init>(Ljava/util/Collection;)V": return { type: "host", importName: "setInitColl" };
+    case "java/util/LinkedHashSet#<init>()V": return { type: "host", importName: "setInit" };
+    case "java/util/LinkedHashSet#<init>(Ljava/util/Collection;)V": return { type: "host", importName: "setInitColl" };
+    case "java/util/Random#<init>()V": return { type: "host", importName: "randomInit0" };
+    case "java/util/Random#<init>(J)V": return { type: "host", importName: "randomInitSeed" };
+    case "java/util/StringTokenizer#<init>(Ljava/lang/String;)V": return { type: "host", importName: "tokenizerInit" };
+    case "java/util/StringTokenizer#<init>(Ljava/lang/String;Ljava/lang/String;)V": return { type: "host", importName: "tokenizerInitDelims" };
+    case "java/util/StringTokenizer#<init>(Ljava/lang/String;Ljava/lang/String;Z)V": return { type: "host", importName: "tokenizerInitDelimsRet" };
+    case "java/util/AbstractMap$SimpleEntry#<init>(Ljava/lang/Object;Ljava/lang/Object;)V": return { type: "host", importName: "entryInit" };
+    case "java/io/ByteArrayOutputStream#<init>()V": return { type: "host", importName: "baosInit" };
+    case "java/io/ByteArrayOutputStream#<init>(I)V": return { type: "host", importName: "baosInitCap" };
+    case "java/io/ByteArrayInputStream#<init>([B)V": return { type: "host", importName: "baisInit" };
+    case "java/io/ByteArrayInputStream#<init>([BII)V": return { type: "host", importName: "baisInitOff" };
+    case "java/io/StringReader#<init>(Ljava/lang/String;)V": return { type: "host", importName: "sreaderInit" };
+    case "java/io/StringWriter#<init>()V": return { type: "host", importName: "swriterInit" };
+    case "java/io/BufferedReader#<init>(Ljava/io/Reader;)V": return { type: "host", importName: "breaderInit" };
+    case "java/io/PrintWriter#<init>(Ljava/io/PrintStream;)V": return { type: "host", importName: "pwriterInitStream" };
+    case "java/io/PrintWriter#<init>(Ljava/io/Writer;)V": return { type: "host", importName: "pwriterInitWriter" };
+    case "java/math/BigInteger#<init>(Ljava/lang/String;)V": return { type: "host", importName: "bigintInitStr" };
+    case "java/math/BigInteger#<init>(J)V": return { type: "host", importName: "bigintInitLong" };
     default:
       if (isJdkClass(owner)) return { type: "unsupported", reason: `Constructor ${owner.replace(/\//g, ".")}${desc} is not supported` };
       return { type: "unsupported", reason: `Constructor of missing external class ${owner.replace(/\//g, "." )}${desc}` };
@@ -1642,6 +2457,14 @@ export function translateToWasm(
     strCursor += 16;
   }
 
+  // Fabricated pseudo-class statics (BigInteger.ZERO/ONE/TEN): zero-filled
+  // objects whose host side-state defaults lazily on first use.
+  const pseudoStaticPtrOf = new Map<string, number>();
+  for (const key of ["java/math/BigInteger.ZERO", "java/math/BigInteger.ONE", "java/math/BigInteger.TEN"]) {
+    pseudoStaticPtrOf.set(key, strCursor);
+    strCursor += 16;
+  }
+
   // -- static area ----------------------------------------------------------
   const sortedClasses = [...ctx.classes.keys()].sort();
   let staticCursor = alignUp(strCursor, 8);
@@ -1698,7 +2521,7 @@ export function translateToWasm(
   const built = buildModule({
     ctx, coverage, emitter, funcIndexOf, tableIndexOf, typeIndexOf, internType, typeList,
     methodEntries, runFuncIdx, totalFuncs, importBase, entryClass, entryName, entryDesc,
-    stringPtrOf, excPtrOf, emptyBufPtr, staticAddrOf, staticBaseOf, heapBase, stackBase, initialPages, maxPages,
+    stringPtrOf, excPtrOf, pseudoStaticPtrOf, emptyBufPtr, staticAddrOf, staticBaseOf, heapBase, stackBase, initialPages, maxPages,
     classNamesById,
   });
   funcBodies.push(...built.bodies);
@@ -1740,6 +2563,7 @@ export interface BuildArgs {
   entryClass: string; entryName: string; entryDesc: string;
   stringPtrOf: Map<string, number>;
   excPtrOf: Map<string, number>;
+  pseudoStaticPtrOf: Map<string, number>;
   emptyBufPtr: number;
   staticAddrOf: (o: string, n: string, d: string) => { addr: number; declaring: string } | null;
   staticBaseOf: Map<string, number>;
@@ -1859,6 +2683,14 @@ function buildModule(args: BuildArgs): { bytes: number[]; bodies: number[][]; wa
       dv4.setInt32(0, classIdOf(args.ctx, ename), true);
       dv4.setInt32(4, 0, true); // message = null
       segments.push([0x00, 0x41, ...sleb(ptr), 0x0b, ...uleb(img3.length), ...img3]);
+    }
+    for (const [key, ptr] of args.pseudoStaticPtrOf) {
+      const owner = key.slice(0, key.lastIndexOf("."));
+      const imgP = new Uint8Array(16);
+      new DataView(imgP.buffer).setInt32(0, classIdOf(args.ctx, owner), true);
+      if (key.endsWith(".ONE")) new DataView(imgP.buffer).setBigInt64(8, 1n, true);
+      else if (key.endsWith(".TEN")) new DataView(imgP.buffer).setBigInt64(8, 10n, true);
+      segments.push([0x00, 0x41, ...sleb(ptr), 0x0b, ...uleb(imgP.length), ...imgP]);
     }
     // statics with ConstantValue initializers
     for (const cname of coverage.reachableClasses) {
