@@ -1,0 +1,558 @@
+// Generates the sample JAR/ZIP packages used by the web UI demo flow and by
+// the automated tests. Classes are hand-assembled (no javac required) and
+// are verified against a real JVM when one is available during development
+// (`npm run samples` only writes files; tests exercise them through the
+// Jar2Wasm translator).
+//
+// Run: node scripts/make-samples.mjs
+import { writeFileSync, mkdirSync } from "node:fs";
+import { zipSync, strToU8 } from "fflate";
+
+const enc = new TextEncoder();
+const U2 = (n) => [(n >> 8) & 0xff, n & 0xff];
+const U4 = (n) => [(n >>> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+function u32be(n) { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n >>> 0); return [...b]; }
+function i64be(n) { const b = new Uint8Array(8); new DataView(b.buffer).setBigInt64(0, BigInt(n)); return [...b]; }
+function f32be(n) { const b = new Uint8Array(4); new DataView(b.buffer).setFloat32(0, n); return [...b]; }
+function f64be(n) { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, n); return [...b]; }
+
+class CP {
+  constructor() { this.entries = []; this.index = new Map(); }
+  add(key, bytes, extra = 0) {
+    if (this.index.has(key)) return this.index.get(key);
+    this.entries.push(bytes);
+    const idx = this.entries.length;
+    this.index.set(key, idx);
+    for (let i = 0; i < extra; i++) this.entries.push(null);
+    return idx;
+  }
+  utf8(s) { const b = enc.encode(s); return this.add(`u:${s}`, [1, ...U2(b.length), ...b]); }
+  clazz(name) { return this.add(`c:${name}`, [7, ...U2(this.utf8(name))]); }
+  string(s) { return this.add(`s:${s}`, [8, ...U2(this.utf8(s))]); }
+  nat(n, d) { return this.add(`n:${n}:${d}`, [12, ...U2(this.utf8(n)), ...U2(this.utf8(d))]); }
+  fieldref(o, n, d) { return this.add(`f:${o}.${n}:${d}`, [9, ...U2(this.clazz(o)), ...U2(this.nat(n, d))]); }
+  methodref(o, n, d) { return this.add(`m:${o}.${n}:${d}`, [10, ...U2(this.clazz(o)), ...U2(this.nat(n, d))]); }
+  imethodref(o, n, d) { return this.add(`im:${o}.${n}:${d}`, [11, ...U2(this.clazz(o)), ...U2(this.nat(n, d))]); }
+  integer(v) { return this.add(`i:${v}`, [3, ...u32be(v | 0)]); }
+  float(v) { return this.add(`fl:${v}`, [4, ...f32be(v)]); }
+  long(v) { return this.add(`l:${v}`, [5, ...i64be(v)], 1); }
+  double(v) { return this.add(`d:${v}`, [6, ...f64be(v)], 1); }
+  methodType(d) { return this.add(`mt:${d}`, [16, ...U2(this.utf8(d))]); }
+  handle(kind, refIdx) { return this.add(`h:${kind}:${refIdx}`, [15, kind, ...U2(refIdx)]); }
+  indy(bootIdx, natIdx) { return this.add(`indy:${bootIdx}:${natIdx}`, [18, ...U2(bootIdx), ...U2(natIdx)]); }
+  bytes() {
+    const out = [...U2(this.entries.length + 1)];
+    for (const e of this.entries) if (e) out.push(...e);
+    return out;
+  }
+}
+
+// Tiny assembler with labels and label-relative branches.
+class Asm {
+  constructor(cp) { this.cp = cp; this.code = []; this.labels = new Map(); this.fixups = []; }
+  op(...bs) { this.code.push(...bs); return this; }
+  at() { return this.code.length; }
+  label(name) { this.labels.set(name, this.code.length); return this; }
+  branch(opcode, target) {
+    const off = this.code.length;
+    this.fixups.push({ off, target, size: 2 });
+    this.code.push(opcode, 0, 0);
+    return this;
+  }
+  branch32(opcode, target) {
+    const off = this.code.length;
+    this.fixups.push({ off, target, size: 4 });
+    this.code.push(opcode, 0, 0, 0, 0);
+    return this;
+  }
+  // tableswitch with explicit cases: cases = [{value, label}], defaultLabel
+  tableswitch(low, high, entries, defaultLabel) {
+    const baseOff = this.code.length; // branch offsets are relative to the opcode
+    this.code.push(0xaa);
+    const pad = (4 - ((this.code.length) % 4)) % 4;
+    for (let i = 0; i < pad; i++) this.code.push(0);
+    const pushRel = (target) => {
+      this.fixups.push({ off: this.code.length, target, size: 4, base: baseOff });
+      this.code.push(0, 0, 0, 0);
+    };
+    pushRel(defaultLabel);
+    this.code.push(...u32be(low), ...u32be(high));
+    for (let v = low; v <= high; v++) pushRel(entries[v - low]);
+    return this;
+  }
+  build() {
+    for (const f of this.fixups) {
+      const target = this.labels.get(f.target);
+      if (target === undefined) throw new Error(`Unknown label ${f.target}`);
+      const base = f.base ?? f.off;
+      const rel = target - base;
+      if (f.size === 2) {
+        this.code[f.off + 1] = (rel >> 8) & 0xff;
+        this.code[f.off + 2] = rel & 0xff;
+      } else {
+        this.code[f.off] = (rel >>> 24) & 0xff;
+        this.code[f.off + 1] = (rel >> 16) & 0xff;
+        this.code[f.off + 2] = (rel >> 8) & 0xff;
+        this.code[f.off + 3] = rel & 0xff;
+      }
+    }
+    return new Uint8Array(this.code);
+  }
+}
+
+// opcode helpers bound to a CP + Asm
+function opsFor(cp, a) {
+  const idx2 = (i) => U2(i);
+  return {
+    getstaticOut: () => a.op(0xb2, ...idx2(cp.fieldref("java/lang/System", "out", "Ljava/io/PrintStream;"))),
+    getstaticErr: () => a.op(0xb2, ...idx2(cp.fieldref("java/lang/System", "err", "Ljava/io/PrintStream;"))),
+    printlnString: () => a.op(0xb6, ...idx2(cp.methodref("java/io/PrintStream", "println", "(Ljava/lang/String;)V"))),
+    printlnInt: () => a.op(0xb6, ...idx2(cp.methodref("java/io/PrintStream", "println", "(I)V"))),
+    printlnLong: () => a.op(0xb6, ...idx2(cp.methodref("java/io/PrintStream", "println", "(J)V"))),
+    printlnDouble: () => a.op(0xb6, ...idx2(cp.methodref("java/io/PrintStream", "println", "(D)V"))),
+    println0: () => a.op(0xb6, ...idx2(cp.methodref("java/io/PrintStream", "println", "()V"))),
+    ldcString: (s) => {
+      const i = cp.string(s);
+      if (i < 256) a.op(0x12, i); else a.op(0x13, ...idx2(i));
+    },
+    ldcInt: (v) => { const i = cp.integer(v); a.op(0x13, ...idx2(i)); },
+    ldcLong: (v) => a.op(0x14, ...idx2(cp.long(v))),
+    ldcDouble: (v) => a.op(0x14, ...idx2(cp.double(v))),
+    invokeStatic: (o, n, d) => a.op(0xb8, ...idx2(cp.methodref(o, n, d))),
+    invokeSpecial: (o, n, d) => a.op(0xb7, ...idx2(cp.methodref(o, n, d))),
+    invokeVirtual: (o, n, d) => a.op(0xb6, ...idx2(cp.methodref(o, n, d))),
+    invokeInterface: (o, n, d, count) => a.op(0xb9, ...idx2(cp.imethodref(o, n, d)), count, 0),
+    newObj: (o) => a.op(0xbb, ...idx2(cp.clazz(o))),
+    getfield: (o, n, d) => a.op(0xb4, ...idx2(cp.fieldref(o, n, d))),
+    putfield: (o, n, d) => a.op(0xb5, ...idx2(cp.fieldref(o, n, d))),
+  };
+}
+
+const ACC_PUBLIC = 0x0001, ACC_STATIC = 0x0008, ACC_SUPER = 0x0020, ACC_ABSTRACT = 0x0400, ACC_NATIVE = 0x0100;
+
+
+function stackMapTypeInfo(cp, t) {
+  const prim = { B: 8, C: 4, D: 3, F: 2, I: 1, J: 4, S: 8, Z: 4 };
+  // note: byte/short/boolean/char are represented as Integer (1) in stack maps per JVMS 4.7.4
+  if (t === "I" || t === "B" || t === "C" || t === "S" || t === "Z") return [1];
+  if (t === "J") return [4];
+  if (t === "F") return [2];
+  if (t === "D") return [3];
+  if (t === "null") return [5];
+  if (t === "top") return [0];
+  if (t.startsWith("L")) return [7, ...U2(cp.clazz(t.slice(1, -1)))];
+  if (t.startsWith("[")) return [7, ...U2(cp.clazz(t))];
+  throw new Error(`bad stackmap type ${t}`);
+}
+function initialFrameLocals(className, m) {
+  const locals = [];
+  if ((m.access & ACC_STATIC) === 0) locals.push(`L${className};`);
+  const desc = m.descriptor;
+  let i = desc.indexOf("(") + 1;
+  while (desc[i] !== ")") {
+    if (desc[i] === "L") { const e = desc.indexOf(";", i); locals.push(desc.slice(i, e + 1)); i = e + 1; }
+    else if (desc[i] === "[") { let j = i; while (desc[j] === "[") j++; if (desc[j] === "L") { const e = desc.indexOf(";", j); locals.push(desc.slice(i, e + 1)); i = e + 1; } else { locals.push(desc.slice(i, j + 1)); i = j + 1; } }
+    else { locals.push(desc[i]); i++; if (desc[i - 1] === "J" || desc[i - 1] === "D") locals.push("top"); }
+  }
+  return locals;
+}
+function buildStackMap(cp, className, m) {
+  cp.utf8("StackMapTable");
+  const frames = [...m.stackMap].sort((x, y) => x.offset - y.offset);
+  let prevLocals = initialFrameLocals(className, m);
+  let prevOffset = -1;
+  const out = [...U2(frames.length)];
+  const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  for (const f of frames) {
+    const delta = f.offset - prevOffset - 1;
+    prevOffset = f.offset;
+    const stack = f.stack ?? [];
+    const sameLocals = eq(f.locals, prevLocals);
+    if (sameLocals && stack.length === 0) {
+      if (delta < 64) out.push(delta);
+      else out.push(247, ...U2(delta));
+    } else if (sameLocals && stack.length === 1) {
+      if (delta < 64) out.push(64 + delta);
+      else out.push(248, ...U2(delta));
+      out.push(...stackMapTypeInfo(cp, stack[0]));
+    } else {
+      out.push(255, ...U2(delta));
+      out.push(...U2(f.locals.length));
+      for (const t of f.locals) out.push(...stackMapTypeInfo(cp, t));
+      out.push(...U2(stack.length));
+      for (const t of stack) out.push(...stackMapTypeInfo(cp, t));
+    }
+    prevLocals = f.locals;
+  }
+  return out;
+}
+
+function buildClass({ cp: givenCp, name, superName = "java/lang/Object", major = 52, interfaces = [], fields = [], methods = [], bootstraps = [], access2 = null }) {
+  const cp = givenCp ?? new CP();
+  // Pre-register every CP entry the serializer below will reference, because
+  // cp.bytes() must be written before those references (constant pool comes
+  // first in the file).
+  cp.clazz(name);
+  if (superName) cp.clazz(superName);
+  for (const i of interfaces) cp.clazz(i);
+  for (const f of fields) {
+    cp.utf8(f.name); cp.utf8(f.descriptor);
+    if (f.constant !== undefined) {
+      cp.utf8("ConstantValue");
+      if (typeof f.constant === "string") cp.string(f.constant);
+      else if (typeof f.constant === "bigint") cp.long(f.constant);
+      else if (Number.isInteger(f.constant)) cp.integer(f.constant);
+      else cp.double(f.constant);
+    }
+  }
+  for (const m of methods) {
+    cp.utf8(m.name); cp.utf8(m.descriptor); if (m.code) cp.utf8("Code");
+    if (m.stackMap?.length) {
+      cp.utf8("StackMapTable");
+      for (const f of m.stackMap) {
+        for (const t of [...(f.locals ?? []), ...(f.stack ?? [])]) {
+          if (t.startsWith("L")) cp.clazz(t.slice(1, -1));
+          else if (t.startsWith("[")) cp.clazz(t);
+        }
+      }
+    }
+  }
+  if (bootstraps.length) cp.utf8("BootstrapMethods");
+  // Pre-register everything methods reference is done inside builders before
+  // calling buildClass with finished Asm instances; here we just serialize.
+  const access = access2 ?? (ACC_PUBLIC | ACC_SUPER);
+  const bytes = [];
+  bytes.push(...u32be(0xcafebabe), ...U2(0), ...U2(major));
+  bytes.push(...cp.bytes());
+  bytes.push(...U2(access), ...U2(cp.clazz(name)), ...(superName ? U2(cp.clazz(superName)) : U2(0)));
+  bytes.push(...U2(interfaces.length));
+  for (const i of interfaces) bytes.push(...U2(cp.clazz(i)));
+  bytes.push(...U2(fields.length));
+  for (const f of fields) {
+    bytes.push(...U2(f.access ?? 0x0001), ...U2(cp.utf8(f.name)), ...U2(cp.utf8(f.descriptor)));
+    if (f.constant !== undefined) {
+      // ConstantValue attribute
+      let idx;
+      if (typeof f.constant === "string") idx = cp.string(f.constant);
+      else if (typeof f.constant === "bigint") idx = cp.long(f.constant);
+      else if (Number.isInteger(f.constant)) idx = cp.integer(f.constant);
+      else idx = cp.double(f.constant);
+      bytes.push(...U2(1), ...U2(cp.utf8("ConstantValue")), ...u32be(2), ...U2(idx));
+    } else {
+      bytes.push(...U2(0));
+    }
+  }
+  bytes.push(...U2(methods.length));
+  for (const m of methods) {
+    bytes.push(...U2(m.access), ...U2(cp.utf8(m.name)), ...U2(cp.utf8(m.descriptor)));
+    if (m.code) {
+      const smBytes = m.stackMap?.length ? buildStackMap(cp, name, m) : [];
+      const attrLen = 2 + 2 + 4 + m.code.length + 2 + (m.exceptions?.length ?? 0) * 8 + 2 + (m.stackMap?.length ? (2 + 4 + smBytes.length) : 0);
+      bytes.push(...U2(1), ...U2(cp.utf8("Code")), ...u32be(attrLen));
+      bytes.push(...U2(m.maxStack), ...U2(m.maxLocals), ...u32be(m.code.length), ...m.code);
+      bytes.push(...U2(m.exceptions?.length ?? 0));
+      for (const e of m.exceptions ?? []) bytes.push(...U2(e.start), ...U2(e.end), ...U2(e.handler), ...U2(e.catchType));
+      const extraAttrs = m.stackMap?.length ? 1 : 0;
+      bytes.push(...U2(extraAttrs));
+      if (m.stackMap?.length) {
+        const sm = smBytes;
+        bytes.push(...U2(cp.utf8("StackMapTable")), ...u32be(sm.length), ...sm);
+      }
+    } else {
+      bytes.push(...U2(0));
+    }
+  }
+  // class attributes: BootstrapMethods if any
+  if (bootstraps.length) {
+    bytes.push(...U2(1), ...U2(cp.utf8("BootstrapMethods")));
+    const body = [...U2(bootstraps.length)];
+    for (const bs of bootstraps) {
+      body.push(...U2(bs.handle), ...U2(bs.args.length));
+      for (const a of bs.args) body.push(...U2(a));
+    }
+    bytes.push(...u32be(body.length), ...body);
+  } else {
+    bytes.push(...U2(0));
+  }
+  return new Uint8Array(bytes);
+}
+
+function defaultCtor(cp, className) {
+  const a = new Asm(cp);
+  a.op(0x2a);
+  a.op(0xb7, ...U2(cp.methodref("java/lang/Object", "<init>", "()V")));
+  a.op(0xb1);
+  return { name: "<init>", descriptor: "()V", access: ACC_PUBLIC, code: a.build(), maxStack: 1, maxLocals: 1 };
+}
+
+function jar(entries, manifestMain) {
+  const files = {};
+  const manifest = [
+    "Manifest-Version: 1.0",
+    "Created-By: Jar2Wasm sample builder",
+    ...(manifestMain ? [`Main-Class: ${manifestMain}`] : []),
+    "",
+    "",
+  ].join("\r\n");
+  files["META-INF/MANIFEST.MF"] = strToU8(manifest);
+  for (const [name, data] of Object.entries(entries)) files[name] = data;
+  return zipSync(files);
+}
+
+mkdirSync("public/samples", { recursive: true });
+const write = (name, data) => { writeFileSync(`public/samples/${name}`, data); console.log("wrote", name, data.length); };
+
+// ---- 1. hello.jar -----------------------------------------------------------
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  o.getstaticOut(); o.ldcString("Hello, World!"); o.printlnString();
+  o.getstaticOut(); a.op(0x04); o.printlnInt(); // iconst_1
+  o.getstaticOut(); o.println0();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 2, maxLocals: 1 };
+  const cls = buildClass({ cp, name: "HelloWorld", methods: [main, defaultCtor(cp, "HelloWorld")] });
+  write("hello.jar", jar({ "HelloWorld.class": cls }, "HelloWorld"));
+}
+
+// ---- 2. loop.jar (sum + helper static + StringBuilder) ----------------------
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  // sum=0 (local1), i=1 (local2)
+  a.op(0x03, 0x3c); // iconst_0, istore_1
+  a.op(0x04, 0x3d); // iconst_1, istore_2
+  a.label("loop");
+  a.op(0x1c); // iload_2
+  a.op(0x10, 100); // bipush 100
+  a.branch(0xa3, "done"); // if_icmpgt
+  a.op(0x1b, 0x1c, 0x60, 0x3c); // iload_1 iload_2 iadd istore_1
+  a.op(0x84, 2, 1); // iinc 2,1
+  a.branch(0xa7, "loop"); // goto
+  a.label("done");
+  o.getstaticOut();
+  a.op(0x1b); // iload_1
+  a.op(0xb8, ...U2(cp.methodref("Sum", "twice", "(I)I")));
+  o.printlnInt();
+  // StringBuilder: new StringBuilder("sum=") append(sum) append("!") toString println
+  o.getstaticOut();
+  o.newObj("java/lang/StringBuilder");
+  a.op(0x59); // dup
+  o.ldcString("sum=");
+  a.op(0xb7, ...U2(cp.methodref("java/lang/StringBuilder", "<init>", "(Ljava/lang/String;)V")));
+  o.ldcString("!");
+  // append("!") then toString on result — stack: sb, "!" after first append returns sb
+  a.op(0xb6, ...U2(cp.methodref("java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;")));
+  a.op(0xb6, ...U2(cp.methodref("java/lang/StringBuilder", "toString", "()Ljava/lang/String;")));
+  o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 5, maxLocals: 3,
+    stackMap: [
+      { offset: a.labels.get("loop"), locals: ["[Ljava/lang/String;", "I", "I"], stack: [] },
+      { offset: a.labels.get("done"), locals: ["[Ljava/lang/String;", "I", "I"], stack: [] },
+    ] };
+
+  const b = new Asm(cp);
+  b.op(0x1a, 0x1a, 0x60, 0xac); // iload_0 iload_0 iadd ireturn
+  const twice = { name: "twice", descriptor: "(I)I", access: 0x0009, code: b.build(), maxStack: 2, maxLocals: 1 };
+
+  const cls = buildClass({ cp, name: "Sum", methods: [main, twice, defaultCtor(cp, "Sum")] });
+  write("loop.jar", jar({ "Sum.class": cls }, "Sum"));
+}
+
+// ---- 3. shapes.jar (inheritance + virtual dispatch + double field) ----------
+{
+  const cp = new CP();
+  // Shape with default ctor
+  const sa = new Asm(cp); const so = opsFor(cp, sa);
+  sa.op(0x2a); sa.op(0xb7, ...U2(cp.methodref("java/lang/Object", "<init>", "()V"))); sa.op(0xb1);
+  const shapeCtor = { name: "<init>", descriptor: "()V", access: ACC_PUBLIC, code: sa.build(), maxStack: 1, maxLocals: 1 };
+  const shapeArea = { name: "area", descriptor: "()D", access: ACC_PUBLIC | ACC_ABSTRACT, code: null, maxStack: 0, maxLocals: 1 };
+  const shapeCls = buildClass({ cp, name: "Shape", access2: 0x0421, methods: [shapeCtor, shapeArea] });
+  cp.entries.length = 0; cp.index.clear();
+
+  // Circle extends Shape, field radius:D, area()D = 3.141592653589793 * r * r
+  const c1 = new Asm(cp); const co = opsFor(cp, c1);
+  c1.op(0x2a); c1.op(0xb7, ...U2(cp.methodref("Shape", "<init>", "()V")));
+  c1.op(0x2a, 0x27); // aload_0 dload_1
+  co.putfield("Circle", "radius", "D");
+  c1.op(0xb1);
+  const circleCtor = { name: "<init>", descriptor: "(D)V", access: ACC_PUBLIC, code: c1.build(), maxStack: 3, maxLocals: 3 };
+
+  const c2 = new Asm(cp); const co2 = opsFor(cp, c2);
+  co2.ldcDouble(3.141592653589793);
+  c2.op(0x2a); co2.getfield("Circle", "radius", "D");
+  c2.op(0x6b); // dmul
+  c2.op(0x2a); co2.getfield("Circle", "radius", "D");
+  c2.op(0x6b, 0xaf); // dmul dreturn
+  const area = { name: "area", descriptor: "()D", access: ACC_PUBLIC, code: c2.build(), maxStack: 4, maxLocals: 1 };
+
+  const circleCls = buildClass({
+    cp, name: "Circle", superName: "Shape",
+    fields: [{ name: "radius", descriptor: "D", access: 0x0002 }],
+    methods: [circleCtor, area],
+  });
+  cp.entries.length = 0; cp.index.clear();
+
+  // Main2: Shape s = new Circle(2.0); println(s.area()); println(7/2) via idiv; arrays sum
+  const m = new Asm(cp); const mo = opsFor(cp, m);
+  mo.newObj("Circle");
+  m.op(0x59);
+  mo.ldcDouble(2.0);
+  m.op(0xb7, ...U2(cp.methodref("Circle", "<init>", "(D)V")));
+  m.op(0x4c); // astore_1
+  mo.getstaticOut();
+  m.op(0x2b); // aload_1
+  m.op(0xb6, ...U2(cp.methodref("Shape", "area", "()D")));
+  mo.printlnDouble();
+  // int array: new int[5], a[0]=10 a[4]=32, println(a[0]+a[4])
+  m.op(0x08); // iconst_5
+  m.op(0xbc, 10); // newarray int
+  m.op(0x4c); // astore_1 (reuse slot)
+  m.op(0x2b, 0x03, 0x10, 10, 0x4f); // aload_1 iconst_0 bipush10 iastore
+  m.op(0x2b, 0x07, 0x10, 32, 0x4f); // aload_1 iconst_4 bipush32 iastore
+  mo.getstaticOut();
+  m.op(0x2b, 0x03, 0x2e); // aload_1 iconst_0 iaload
+  m.op(0x2b, 0x07, 0x2e, 0x60); // aload_1 iconst_4 iaload iadd
+  mo.printlnInt();
+  // tableswitch: switch(2) -> prints "two"
+  m.op(0x05); // iconst_2
+  m.tableswitch(0, 3, ["c0", "c1", "c2", "c3"], "cdef");
+  m.label("c0"); mo.getstaticOut(); mo.ldcString("zero"); mo.printlnString(); m.branch(0xa7, "swend");
+  m.label("c1"); mo.getstaticOut(); mo.ldcString("one"); mo.printlnString(); m.branch(0xa7, "swend");
+  m.label("c2"); mo.getstaticOut(); mo.ldcString("two"); mo.printlnString(); m.branch(0xa7, "swend");
+  m.label("c3"); mo.getstaticOut(); mo.ldcString("three"); mo.printlnString(); m.branch(0xa7, "swend");
+  m.label("cdef"); mo.getstaticOut(); mo.ldcString("other"); mo.printlnString();
+  m.label("swend");
+  m.op(0xb1);
+  const swLocals = ["[Ljava/lang/String;", "[I"];
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: m.build(), maxStack: 4, maxLocals: 2,
+    stackMap: ["c0", "c1", "c2", "c3", "cdef", "swend"].map((l) => ({ offset: m.labels.get(l), locals: swLocals, stack: [] })) };
+  const mainCls = buildClass({ cp, name: "Main2", methods: [main, defaultCtor(cp, "Main2")] });
+  write("shapes.jar", jar({ "Shape.class": shapeCls, "Circle.class": circleCls, "Main2.class": mainCls }, "Main2"));
+}
+
+// ---- 4. concat.jar (invokedynamic StringConcatFactory, Java 21 bytecode) ----
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  o.getstaticOut();
+  o.ldcString("World");
+  a.op(0x08); // iconst_5
+  a.op(0x08); // iconst_5
+  // invokedynamic makeConcatWithConstants: (String,int,int)String with recipe
+  const recipe = "Hello \u0001, \u0001+\u0001=10";
+  const mt = cp.methodType("(Ljava/lang/String;II)Ljava/lang/String;");
+  const recipeIdx = cp.string(recipe);
+  const nat = cp.nat("makeConcatWithConstants", "(Ljava/lang/String;II)Ljava/lang/String;");
+  const indyIdx = cp.indy(0, nat);
+  a.op(0xba, ...U2(indyIdx), 0, 0);
+  o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 4, maxLocals: 1 };
+  const handleRef = cp.methodref(
+    "java/lang/invoke/StringConcatFactory", "makeConcatWithConstants",
+    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;");
+  const handle = cp.handle(6, handleRef);
+  const cls = buildClass({
+    cp, name: "Concat", major: 65,
+    methods: [main, defaultCtor(cp, "Concat")],
+    bootstraps: [{ handle, args: [recipeIdx] }],
+  });
+  write("concat.jar", jar({ "Concat.class": cls }, "Concat"));
+}
+
+// ---- 5. resources.jar ---------------------------------------------------------
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  o.getstaticOut(); o.ldcString("App with resources"); o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 2, maxLocals: 1 };
+  const cls = buildClass({ cp, name: "ResApp", methods: [main, defaultCtor(cp, "ResApp")] });
+  write("resources.jar", jar({
+    "ResApp.class": cls,
+    "data.txt": strToU8("port=8080\nname=demo\n"),
+    "config/app.properties": strToU8("feature.enabled=true\n"),
+  }, "ResApp"));
+}
+
+// ---- 6. native.jar (unsupported: native method + JNI library) ----------------
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  o.getstaticOut(); o.ldcString("native demo"); o.printlnString();
+  o.getstaticOut();
+  a.op(0x04, 0x05); // iconst_1 iconst_2
+  a.op(0xb8, ...U2(cp.methodref("NativeApp", "nativeSum", "(II)I")));
+  o.printlnInt();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 3, maxLocals: 1 };
+  const nativeM = { name: "nativeSum", descriptor: "(II)I", access: ACC_PUBLIC | ACC_STATIC | ACC_NATIVE, code: null, maxStack: 0, maxLocals: 0 };
+  const cls = buildClass({ cp, name: "NativeApp", methods: [main, nativeM, defaultCtor(cp, "NativeApp")] });
+  write("native.jar", jar({ "NativeApp.class": cls, "libnative.so": new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]) }, "NativeApp"));
+}
+
+// ---- 7. wasm-app.zip (existing WASM, strategy C) ------------------------------
+// Minimal module: imports env.printlnString(i32); memory; data "Hello from existing WASM";
+// exports run() which calls printlnString(8) and memory.
+{
+  const uleb = (n) => { const o = []; let v = n >>> 0; do { let by = v & 0x7f; v >>>= 7; if (v) by |= 0x80; o.push(by); } while (v); return o; };
+  const vec = (items) => [...uleb(items.length), ...items.flat()];
+  const section = (id, payload) => [id, ...uleb(payload.length), ...payload];
+  const nameB = (s) => [...uleb(s.length), ...enc.encode(s)];
+  const msg = enc.encode("Hello from existing WASM!");
+  const typeSec = section(1, vec([[0x60, 1, 0x7f, 0], [0x60, 0, 0]]));
+  const importSec = section(2, vec([[...nameB("env"), ...nameB("printlnString"), 0x00, 0x00]]));
+  const funcSec = section(3, vec([[0x01]]));
+  const memSec = section(5, vec([[0x00, 0x01]]));
+  const expSec = section(7, vec([
+    [...nameB("memory"), 0x02, 0x00],
+    [...nameB("run"), 0x00, 0x01],
+  ]));
+  const dataSec = section(11, vec([[
+    0x00, 0x41, 0x08, 0x0b, ...uleb(msg.length + 4),
+    ...u32be(msg.length), ...msg,
+  ]]));
+  // run body: i32.const 8; call 0; end   (string layout: [len][bytes] at 8, ptr passed points at len — this sample's host expects object header; instead point at a fabricated header: use data at 0..7 header)
+  const body = [0x00, 0x41, 0x00, 0x10, 0x00, 0x0b];
+  const codeSec = section(10, vec([[...uleb(body.length), ...body]]));
+  // data: at offset 0: classId=2 implied not needed since host reads bufPtr at +4 and len at buf.
+  // Layout needed by Jar2Wasm host: obj=[classId][bufPtr]; buf=[len][bytes]. Place obj at 0, buf at 8.
+  const dataSec2 = section(11, vec([
+    [0x00, 0x41, 0x00, 0x0b, ...uleb(8), ...u32be(2), ...u32be(8)],
+    [0x00, 0x41, 0x08, 0x0b, ...uleb(msg.length + 4), ...u32be(msg.length), ...msg],
+  ]));
+  void dataSec;
+  const wasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0, ...typeSec, ...importSec, ...funcSec, ...memSec, ...expSec, ...codeSec, ...dataSec2]);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Wasm demo</title></head><body>
+<pre id="console"></pre><script src="runtime/runtime.js"></script>
+<script>
+(async () => {
+  const bytes = await (await fetch("app.wasm")).arrayBuffer();
+  const hooks = { write: (t) => { document.getElementById("console").textContent += t; } };
+  const { instance } = await window.Jar2WasmRuntime.instantiate(bytes, { hooks });
+  instance.exports.run();
+})();
+</script></body></html>`;
+  write("wasm-app.zip", zipSync({
+    "index.html": strToU8(html),
+    "app.wasm": wasm,
+    "notes.txt": strToU8("Prebuilt WebAssembly demo (strategy C sample).\n"),
+  }));
+}
+
+// ---- 8. project.zip (Maven source project, strategy D) -----------------------
+{
+  write("project.zip", zipSync({
+    "pom.xml": strToU8(`<project><modelVersion>4.0.0</modelVersion><groupId>demo</groupId><artifactId>hello</artifactId><version>1.0</version>
+<properties><maven.compiler.source>17</maven.compiler.source></properties>
+<dependencies><dependency><groupId>com.google.guava</groupId><artifactId>guava</artifactId><version>32.1.2-jre</version></dependency></dependencies></project>`),
+    "src/main/java/Hello.java": strToU8("public class Hello { public static void main(String[] a) { System.out.println(\"hi\"); } }\n"),
+  }));
+}
+
+// ---- 9. invalid.jar (garbage bytes) -------------------------------------------
+write("invalid.jar", strToU8("this is not a zip archive at all"));
+
+console.log("done");

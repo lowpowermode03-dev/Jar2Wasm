@@ -1,0 +1,1632 @@
+// Java bytecode -> WebAssembly translator.
+//
+// Translates a *defined subset* of JVM bytecode (JVMS §6) into a real,
+// self-contained WebAssembly module. The translation model:
+//   - JVM locals + operand stack are spilled into uniform 8-byte slots in
+//     linear memory (one frame per call, allocated from a bump stack
+//     pointer stored at address 0). This makes arbitrary JVM control flow
+//     encodable: each basic block becomes a case in a pc-dispatch loop.
+//   - Object header word = class id. Fields follow the header.
+//   - Arrays: [marker][length][typecode|elemClassId][elements...]
+//   - Strings: object header + buffer pointer; buffer = [length][utf-8].
+//     String operations are provided by host imports ("env.*") implemented
+//     in the generated runtime.js (and lib/host.ts for in-browser runs).
+//   - Virtual/interface dispatch uses call_indirect through a function
+//     table, grouped by the runtime class id of the receiver.
+//
+// Anything outside the supported subset is reported by the coverage
+// analysis (assessTranslation) instead of being silently faked.
+
+import {
+  parseMethodDescriptor, parseFieldDescriptor, isRef as _isRef,
+  type MethodDescriptor, type JvmType,
+} from "./descriptor";
+import {
+  cpRef, cpClassName, cpStringValue, cpNat, cpUtf8, u2At, i2At, i4At,
+  ACC_STATIC,
+  type ClassFile, type ClassMethod, type Instruction,
+} from "./classfile";
+import { emitFunction } from "./emit";
+
+// ---------------------------------------------------------------------------
+// Constants / layout ids
+
+export const CLASS_IDS = {
+  NULL: 0,
+  OBJECT: 1,
+  STRING: 2,
+  STRING_BUILDER: 3,
+  INTEGER: 4,
+  LONG: 5,
+  FLOAT_: 6,
+  DOUBLE_: 7,
+  PRINT_STREAM: 8,
+  PRINT_STREAM_IN: 9,
+  NUMBER: 10,
+  BOOLEAN: 11,
+  CHARACTER: 12,
+  BYTE_: 13,
+  SHORT_: 14,
+  THROWABLE: 15,
+  ARRAY: -1,
+} as const;
+
+const PSEUDO_SUPER: Record<string, string[]> = {
+  "java/lang/Object": [],
+  "java/lang/String": ["java/lang/Object"],
+  "java/lang/StringBuilder": ["java/lang/Object"],
+  "java/lang/StringBuffer": ["java/lang/Object"],
+  "java/lang/Integer": ["java/lang/Number", "java/lang/Object"],
+  "java/lang/Long": ["java/lang/Number", "java/lang/Object"],
+  "java/lang/Float": ["java/lang/Number", "java/lang/Object"],
+  "java/lang/Double": ["java/lang/Number", "java/lang/Object"],
+  "java/lang/Number": ["java/lang/Object"],
+  "java/lang/Boolean": ["java/lang/Object"],
+  "java/lang/Character": ["java/lang/Object"],
+  "java/lang/Byte": ["java/lang/Number", "java/lang/Object"],
+  "java/lang/Short": ["java/lang/Number", "java/lang/Object"],
+  "java/io/PrintStream": ["java/lang/Object"],
+  "java/lang/Throwable": ["java/lang/Object"],
+  "java/lang/Exception": ["java/lang/Throwable", "java/lang/Object"],
+  "java/lang/RuntimeException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+};
+
+const PSEUDO_INTERFACES: Record<string, string[]> = {
+  "java/lang/String": ["java/lang/CharSequence", "java/lang/Comparable", "java/io/Serializable"],
+  "java/lang/StringBuilder": ["java/lang/CharSequence", "java/io/Serializable"],
+  "java/lang/StringBuffer": ["java/lang/CharSequence", "java/io/Serializable"],
+  "java/lang/Integer": ["java/lang/Comparable", "java/io/Serializable"],
+  "java/lang/Long": ["java/lang/Comparable", "java/io/Serializable"],
+  "java/lang/Float": ["java/lang/Comparable", "java/io/Serializable"],
+  "java/lang/Double": ["java/lang/Comparable", "java/io/Serializable"],
+  "java/lang/Boolean": ["java/lang/Comparable", "java/io/Serializable"],
+  "java/lang/Character": ["java/lang/Comparable", "java/io/Serializable"],
+};
+
+const PSEUDO_SIZE: Record<string, number> = {
+  "java/lang/Object": 16,
+  "java/lang/String": 16,
+  "java/lang/StringBuilder": 32,
+  "java/lang/StringBuffer": 32,
+  "java/lang/Integer": 16,
+  "java/lang/Long": 16,
+  "java/lang/Float": 16,
+  "java/lang/Double": 16,
+  "java/lang/Boolean": 16,
+  "java/lang/Character": 16,
+  "java/lang/Byte": 16,
+  "java/lang/Short": 16,
+  "java/lang/Number": 16,
+  "java/io/PrintStream": 32,
+  "java/lang/Throwable": 32,
+};
+
+const PSEUDO_CLASS_OF: Record<string, number> = {
+  "java/lang/Object": CLASS_IDS.OBJECT,
+  "java/lang/String": CLASS_IDS.STRING,
+  "java/lang/StringBuilder": CLASS_IDS.STRING_BUILDER,
+  "java/lang/StringBuffer": CLASS_IDS.STRING_BUILDER,
+  "java/lang/Integer": CLASS_IDS.INTEGER,
+  "java/lang/Long": CLASS_IDS.LONG,
+  "java/lang/Float": CLASS_IDS.FLOAT_,
+  "java/lang/Double": CLASS_IDS.DOUBLE_,
+  "java/lang/Boolean": CLASS_IDS.BOOLEAN,
+  "java/lang/Character": CLASS_IDS.CHARACTER,
+  "java/lang/Byte": CLASS_IDS.BYTE_,
+  "java/lang/Short": CLASS_IDS.SHORT_,
+  "java/lang/Number": CLASS_IDS.NUMBER,
+  "java/io/PrintStream": CLASS_IDS.PRINT_STREAM,
+  "java/lang/Throwable": CLASS_IDS.THROWABLE,
+  "java/lang/Exception": CLASS_IDS.THROWABLE,
+  "java/lang/RuntimeException": CLASS_IDS.THROWABLE,
+};
+
+
+export const PSEUDO_ID_MAP: Record<string, number> = {
+  "java/lang/Object": CLASS_IDS.OBJECT,
+  "java/lang/String": CLASS_IDS.STRING,
+  "java/lang/StringBuilder": CLASS_IDS.STRING_BUILDER,
+  "java/lang/StringBuffer": CLASS_IDS.STRING_BUILDER,
+  "java/lang/Integer": CLASS_IDS.INTEGER,
+  "java/lang/Long": CLASS_IDS.LONG,
+  "java/lang/Float": CLASS_IDS.FLOAT_,
+  "java/lang/Double": CLASS_IDS.DOUBLE_,
+  "java/lang/Boolean": CLASS_IDS.BOOLEAN,
+  "java/lang/Character": CLASS_IDS.CHARACTER,
+  "java/lang/Byte": CLASS_IDS.BYTE_,
+  "java/lang/Short": CLASS_IDS.SHORT_,
+  "java/lang/Number": CLASS_IDS.NUMBER,
+  "java/io/PrintStream": CLASS_IDS.PRINT_STREAM,
+  "java/lang/Throwable": CLASS_IDS.THROWABLE,
+};
+
+export const OUT_PTR = 8;
+export const ERR_PTR = 16;
+export const IN_PTR = 24;
+export const STRINGS_BASE = 1024;
+export const SP_CELL = 0;
+export const HEAP_CELL = 4;
+
+// ---------------------------------------------------------------------------
+// Host imports (fixed table; only used ones are emitted into the module, but
+// indices are assigned from this fixed list for determinism of dispatch
+// tables built from import indices).
+
+export interface HostImportSpec { name: string; params: string[]; results: string[] }
+
+export const HOST_IMPORTS: HostImportSpec[] = [
+  { name: "printlnString", params: ["i32"], results: [] },
+  { name: "printString", params: ["i32"], results: [] },
+  { name: "printlnInt", params: ["i32"], results: [] },
+  { name: "printInt", params: ["i32"], results: [] },
+  { name: "printlnLong", params: ["i64"], results: [] },
+  { name: "printLong", params: ["i64"], results: [] },
+  { name: "printlnDouble", params: ["f64"], results: [] },
+  { name: "printDouble", params: ["f64"], results: [] },
+  { name: "printlnFloat", params: ["f32"], results: [] },
+  { name: "printFloat", params: ["f32"], results: [] },
+  { name: "printlnBool", params: ["i32"], results: [] },
+  { name: "printBool", params: ["i32"], results: [] },
+  { name: "printlnChar", params: ["i32"], results: [] },
+  { name: "printChar", params: ["i32"], results: [] },
+  { name: "println0", params: [], results: [] },
+  { name: "eprintlnString", params: ["i32"], results: [] },
+  { name: "eprintString", params: ["i32"], results: [] },
+  { name: "eprintlnInt", params: ["i32"], results: [] },
+  { name: "eprintlnLong", params: ["i64"], results: [] },
+  { name: "eprintlnDouble", params: ["f64"], results: [] },
+  { name: "eprintln0", params: [], results: [] },
+  { name: "strConcat", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strCharAt", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strContains", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strStartsWith", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strEndsWith", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strCompareTo", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strIndexOf", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strIndexOfFrom", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "strSubstring", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strSubstring2", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "strTrim", params: ["i32"], results: ["i32"] },
+  { name: "strUpper", params: ["i32"], results: ["i32"] },
+  { name: "strLower", params: ["i32"], results: ["i32"] },
+  { name: "strHashCode", params: ["i32"], results: ["i32"] },
+  { name: "intToString", params: ["i32"], results: ["i32"] },
+  { name: "longToString", params: ["i64"], results: ["i32"] },
+  { name: "doubleToString", params: ["f64"], results: ["i32"] },
+  { name: "floatToString", params: ["f32"], results: ["i32"] },
+  { name: "boolToString", params: ["i32"], results: ["i32"] },
+  { name: "charToString", params: ["i32"], results: ["i32"] },
+  { name: "parseInt", params: ["i32"], results: ["i32"] },
+  { name: "parseLong", params: ["i32"], results: ["i64"] },
+  { name: "parseDouble", params: ["i32"], results: ["f64"] },
+  { name: "boxInt", params: ["i32"], results: ["i32"] },
+  { name: "boxLong", params: ["i64"], results: ["i32"] },
+  { name: "boxFloat", params: ["f32"], results: ["i32"] },
+  { name: "boxDouble", params: ["f64"], results: ["i32"] },
+  { name: "boxBool", params: ["i32"], results: ["i32"] },
+  { name: "boxChar", params: ["i32"], results: ["i32"] },
+  { name: "initBoxInt", params: ["i32", "i32"], results: [] },
+  { name: "initBoxLong", params: ["i32", "i64"], results: [] },
+  { name: "initBoxFloat", params: ["i32", "f32"], results: [] },
+  { name: "initBoxDouble", params: ["i32", "f64"], results: [] },
+  { name: "strInit", params: ["i32", "i32"], results: [] },
+  { name: "objToString", params: ["i32"], results: ["i32"] },
+  { name: "sbNew", params: [], results: ["i32"] },
+  { name: "sbInitStr", params: ["i32", "i32"], results: [] },
+  { name: "sbAppendStr", params: ["i32", "i32"], results: ["i32"] },
+  { name: "sbAppendInt", params: ["i32", "i32"], results: ["i32"] },
+  { name: "sbAppendLong", params: ["i32", "i64"], results: ["i32"] },
+  { name: "sbAppendChar", params: ["i32", "i32"], results: ["i32"] },
+  { name: "sbAppendBool", params: ["i32", "i32"], results: ["i32"] },
+  { name: "sbAppendDouble", params: ["i32", "f64"], results: ["i32"] },
+  { name: "sbAppendFloat", params: ["i32", "f32"], results: ["i32"] },
+  { name: "sbToString", params: ["i32"], results: ["i32"] },
+  { name: "sbCharAt", params: ["i32", "i32"], results: ["i32"] },
+  { name: "emptyStringArray", params: [], results: ["i32"] },
+  { name: "mathMaxF", params: ["f32", "f32"], results: ["f32"] },
+  { name: "mathMinF", params: ["f32", "f32"], results: ["f32"] },
+  { name: "mathMaxD", params: ["f64", "f64"], results: ["f64"] },
+  { name: "mathMinD", params: ["f64", "f64"], results: ["f64"] },
+  { name: "mathPow", params: ["f64", "f64"], results: ["f64"] },
+  { name: "strIndexOfChar", params: ["i32", "i32"], results: ["i32"] },
+];
+
+const HOST_INDEX = new Map(HOST_IMPORTS.map((h, i) => [h.name, i]));
+export function hostImportIndex(name: string): number {
+  const i = HOST_INDEX.get(name);
+  if (i === undefined) throw new Error(`Unknown host import ${name}`);
+  return i;
+}
+
+// ---------------------------------------------------------------------------
+// Method keys, resolution
+
+export function methodKey(owner: string, name: string, descriptor: string) {
+  return `${owner}#${name}${descriptor}`;
+}
+
+export interface MethodEntry {
+  owner: string;
+  method: ClassMethod;
+  key: string;
+}
+
+function findMethodIn(cf: ClassFile, name: string, descriptor: string): ClassMethod | null {
+  return cf.methods.find((m) => m.name === name && m.descriptor === descriptor) ?? null;
+}
+
+export interface TranslatorContext {
+  classes: Map<string, ClassFile>;
+  classIds: Map<string, number>;
+  referencedClasses: Set<string>;
+  knownInterfaces: Set<string>;
+  layouts: Map<string, ClassLayout>;
+}
+
+export interface FieldLayout { offset: number; type: JvmType; name: string; descriptor: string }
+export interface ClassLayout {
+  name: string;
+  instanceSize: number;
+  fields: Map<string, FieldLayout>; // key name:desc
+  staticBase: number;
+  staticSize: number;
+  statics: Map<string, FieldLayout>;
+}
+
+function fieldSizeAlign(t: JvmType): { size: number; align: number } {
+  if (t.kind === "long" || t.kind === "double") return { size: 8, align: 8 };
+  return { size: 4, align: 4 };
+}
+export function alignUp(v: number, a: number) { return Math.ceil(v / a) * a; }
+
+export function buildContext(classes: Map<string, ClassFile>): TranslatorContext {
+  const referencedClasses = new Set<string>();
+  const knownInterfaces = new Set<string>(["java/lang/CharSequence", "java/lang/Comparable", "java/io/Serializable"]);
+  for (const cf of classes.values()) {
+    for (const i of cf.interfaces) knownInterfaces.add(i);
+    referencedClasses.add(cf.thisClass);
+    if (cf.superClass) referencedClasses.add(cf.superClass);
+  }
+  return { classes, classIds: computeClassIds(classes, referencedClasses), referencedClasses, knownInterfaces, layouts: new Map() };
+}
+
+function computeClassIds(classes: Map<string, ClassFile>, extra: Set<string>): Map<string, number> {
+  const ids = new Map<string, number>();
+  for (const [name, id] of Object.entries(PSEUDO_CLASS_OF)) ids.set(name, id);
+  const jarNames = [...classes.keys()].sort();
+  let next = 100;
+  for (const n of jarNames) if (!ids.has(n)) ids.set(n, next++);
+  const rest = [...extra].filter((n) => !ids.has(n) && !n.startsWith("[")).sort();
+  for (const n of rest) if (!ids.has(n)) ids.set(n, next++);
+  return ids;
+}
+
+/** Assign ids to any additionally referenced class names (deterministic order). */
+export function finalizeClassIds(ctx: TranslatorContext) {
+  const extra = [...ctx.referencedClasses].filter((n) => !ctx.classIds.has(n) && !n.startsWith("[")).sort();
+  let next = Math.max(100, ...ctx.classIds.values()) + 1;
+  // ensure above all existing jar ids
+  next = Math.max(next, 100 + ctx.classes.size + Object.keys(PSEUDO_CLASS_OF).length);
+  for (const n of extra) ctx.classIds.set(n, next++);
+}
+
+export function classIdOf(ctx: TranslatorContext, name: string): number {
+  let id = ctx.classIds.get(name);
+  if (id === undefined) {
+    id = Math.max(1000, ...ctx.classIds.values()) + 1;
+    ctx.classIds.set(name, id);
+    ctx.referencedClasses.add(name);
+  }
+  return id;
+}
+
+function superChain(ctx: TranslatorContext, name: string): string[] {
+  const chain: string[] = [];
+  let cur: string | null = name;
+  const guard = new Set<string>();
+  while (cur && !guard.has(cur)) {
+    guard.add(cur);
+    chain.push(cur);
+    const cf = ctx.classes.get(cur);
+    if (cf) cur = cf.superClass;
+    else cur = (PSEUDO_SUPER[cur] ?? [])[0] ?? null;
+    if (cur === "java/lang/Object") { chain.push(cur); break; }
+  }
+  return chain;
+}
+
+function allInterfacesOf(ctx: TranslatorContext, name: string): Set<string> {
+  const out = new Set<string>();
+  for (const c of superChain(ctx, name)) {
+    const cf = ctx.classes.get(c);
+    if (cf) for (const i of cf.interfaces) out.add(i);
+    for (const i of PSEUDO_INTERFACES[c] ?? []) out.add(i);
+  }
+  // transitive: interfaces of interfaces (rare; one level via known classes)
+  for (const i of [...out]) {
+    const cf = ctx.classes.get(i);
+    if (cf) for (const j of cf.interfaces) out.add(j);
+  }
+  return out;
+}
+
+export function isAssignableTo(ctx: TranslatorContext, actual: string, target: string): boolean {
+  if (target.startsWith("[")) return actual.startsWith("[");
+  if (actual.startsWith("[")) return target === "java/lang/Object" || target === "java/lang/Cloneable" || target === "java/io/Serializable";
+  if (actual === target) return true;
+  if (superChain(ctx, actual).includes(target)) return true;
+  if (allInterfacesOf(ctx, actual).has(target)) return true;
+  return false;
+}
+
+export function resolveMethodFrom(ctx: TranslatorContext, startClass: string, name: string, descriptor: string): MethodEntry | null {
+  for (const c of superChain(ctx, startClass)) {
+    const cf = ctx.classes.get(c);
+    if (!cf) continue;
+    const m = findMethodIn(cf, name, descriptor);
+    if (m) return { owner: c, method: m, key: methodKey(c, name, descriptor) };
+  }
+  return null;
+}
+
+export function getLayout(ctx: TranslatorContext, className: string): ClassLayout {
+  const cached = ctx.layouts.get(className);
+  if (cached) return cached;
+  const cf = ctx.classes.get(className);
+  const layout: ClassLayout = {
+    name: className, instanceSize: 16, fields: new Map(), staticBase: 0, staticSize: 0, statics: new Map(),
+  };
+  ctx.layouts.set(className, layout); // early set to break cycles
+  if (!cf) {
+    layout.instanceSize = PSEUDO_SIZE[className] ?? 16;
+    return layout;
+  }
+  // instance fields: superclass fields first
+  let offset = 8;
+  const chain = [...superChain(ctx, className)].reverse();
+  for (const cname of chain) {
+    const ccf = ctx.classes.get(cname);
+    if (!ccf) continue;
+    for (const f of ccf.fields) {
+      if ((f.access & ACC_STATIC) !== 0) continue;
+      const key = `${f.name}:${f.descriptor}`;
+      if (layout.fields.has(key)) continue;
+      const t = parseFieldDescriptor(f.descriptor);
+      const { size, align } = fieldSizeAlign(t);
+      offset = alignUp(offset, align);
+      layout.fields.set(key, { offset, type: t, name: f.name, descriptor: f.descriptor });
+      offset += size;
+    }
+  }
+  layout.instanceSize = alignUp(offset, 8);
+  // statics (own class only; accessed via declaring class layout)
+  let soff = 0;
+  for (const f of cf.fields) {
+    if ((f.access & ACC_STATIC) === 0) continue;
+    const key = `${f.name}:${f.descriptor}`;
+    const t = parseFieldDescriptor(f.descriptor);
+    const { size, align } = fieldSizeAlign(t);
+    soff = alignUp(soff, align);
+    layout.statics.set(key, { offset: soff, type: t, name: f.name, descriptor: f.descriptor });
+    soff += size;
+  }
+  layout.staticSize = alignUp(soff, 8);
+  return layout;
+}
+
+export function findField(ctx: TranslatorContext, owner: string, name: string, descriptor: string, isStatic: boolean) {
+  for (const c of superChain(ctx, owner)) {
+    const layout = getLayout(ctx, c);
+    const map = isStatic ? layout.statics : layout.fields;
+    const hit = map.get(`${name}:${descriptor}`);
+    if (hit) return { layout, field: hit, declaring: c };
+  }
+  // pseudo classes: boxed values live at +8
+  if (!isStatic && (PSEUDO_CLASS_OF[owner] ?? 0) >= 4 && (PSEUDO_CLASS_OF[owner] ?? 0) <= 14) {
+    const t = parseFieldDescriptor(descriptor);
+    return { layout: getLayout(ctx, owner), field: { offset: 8, type: t, name, descriptor }, declaring: owner };
+  }
+  return null;
+}
+
+
+/** Recipe string of a StringConcatFactory bootstrap: the first String
+ *  constant among the bootstrap arguments (javac emits it as args[0]; the
+ *  JVM supplies the call-site MethodType itself during bootstrap). */
+export function concatRecipeOf(cf: ClassFile, boot: { args: number[] }): string {
+  for (const a of boot.args) {
+    const e = cf.cp[a];
+    if (e && e.tag === 8) return cpStringValue(cf, a);
+  }
+  throw new Error("StringConcatFactory bootstrap has no recipe string argument");
+}
+
+// ---------------------------------------------------------------------------
+// Stack-height simulation
+
+interface InsEffect { pops: number; pushes: number }
+
+function callPopsPushes(desc: string, includeReceiver: boolean): { pops: number; pushes: number; md: MethodDescriptor } {
+  const md = parseMethodDescriptor(desc);
+  const pops = md.params.length + (includeReceiver ? 1 : 0);
+  const pushes = md.returns.kind === "void" ? 0 : 1;
+  return { pops, pushes, md };
+}
+
+function stackEffect(cf: ClassFile, ins: Instruction): InsEffect | { error: string } {
+  const op = ins.opcode;
+  const b = ins.operands;
+  switch (ins.name) {
+    case "nop": return { pops: 0, pushes: 0 };
+    case "aconst_null": case "iconst_m1": case "iconst_0": case "iconst_1": case "iconst_2":
+    case "iconst_3": case "iconst_4": case "iconst_5": case "lconst_0": case "lconst_1":
+    case "fconst_0": case "fconst_1": case "fconst_2": case "dconst_0": case "dconst_1":
+    case "bipush": case "sipush": case "ldc": case "ldc_w": case "ldc2_w":
+    case "getstatic": return { pops: 0, pushes: 1 };
+    case "iload": case "lload": case "fload": case "dload": case "aload":
+    case "iload_0": case "iload_1": case "iload_2": case "iload_3":
+    case "lload_0": case "lload_1": case "lload_2": case "lload_3":
+    case "fload_0": case "fload_1": case "fload_2": case "fload_3":
+    case "dload_0": case "dload_1": case "dload_2": case "dload_3":
+    case "aload_0": case "aload_1": case "aload_2": case "aload_3":
+    case "new": case "newarray": case "anewarray": return { pops: ins.name === "anewarray" || ins.name === "newarray" ? 1 : 0, pushes: 1 };
+    case "iaload": case "laload": case "faload": case "daload": case "aaload":
+    case "baload": case "caload": case "saload": return { pops: 2, pushes: 1 };
+    case "iastore": case "lastore": case "fastore": case "dastore": case "aastore":
+    case "bastore": case "castore": case "sastore": return { pops: 3, pushes: 0 };
+    case "istore": case "lstore": case "fstore": case "dstore": case "astore":
+    case "istore_0": case "istore_1": case "istore_2": case "istore_3":
+    case "lstore_0": case "lstore_1": case "lstore_2": case "lstore_3":
+    case "fstore_0": case "fstore_1": case "fstore_2": case "fstore_3":
+    case "dstore_0": case "dstore_1": case "dstore_2": case "dstore_3":
+    case "astore_0": case "astore_1": case "astore_2": case "astore_3":
+    case "pop": case "putstatic": return { pops: 1, pushes: 0 };
+    case "pop2": return { pops: 2, pushes: 0 };
+    case "dup": case "dup_x1": case "dup_x2": return { pops: 0, pushes: 1 };
+    case "dup2": case "dup2_x1": case "dup2_x2": return { pops: 0, pushes: 2 };
+    case "swap": case "iinc": return { pops: 0, pushes: 0 };
+    case "iadd": case "isub": case "imul": case "idiv": case "irem":
+    case "ladd": case "lsub": case "lmul": case "ldiv": case "lrem":
+    case "fadd": case "fsub": case "fmul": case "fdiv": case "frem":
+    case "dadd": case "dsub": case "dmul": case "ddiv": case "drem":
+    case "ishl": case "lshl": case "ishr": case "lshr": case "iushr": case "lushr":
+    case "iand": case "land": case "ior": case "lor": case "ixor": case "lxor":
+    case "lcmp": case "fcmpl": case "fcmpg": case "dcmpl": case "dcmpg":
+      return { pops: 2, pushes: 1 };
+    case "if_icmpeq": case "if_icmpne": case "if_icmplt": case "if_icmpge": case "if_icmpgt": case "if_icmple":
+    case "if_acmpeq": case "if_acmpne":
+      return { pops: 2, pushes: 0 };
+    case "ineg": case "lneg": case "fneg": case "dneg":
+    case "i2l": case "i2f": case "i2d": case "l2i": case "l2f": case "l2d":
+    case "f2i": case "f2l": case "f2d": case "d2i": case "d2l": case "d2f":
+    case "i2b": case "i2c": case "i2s":
+    case "ifeq": case "ifne": case "iflt": case "ifge": case "ifgt": case "ifle":
+    case "ifnull": case "ifnonnull": case "arraylength": case "instanceof":
+    case "checkcast": case "putfield2marker-never":
+      return { pops: 1, pushes: ins.name === "checkcast" ? 1 : (ins.name === "arraylength" || ins.name === "instanceof" ? 1 : 0) };
+    case "putfield": return { pops: 2, pushes: 0 };
+    case "getfield": return { pops: 1, pushes: 1 };
+    case "invokevirtual": case "invokespecial": case "invokeinterface": {
+      const idx = u2At(b, 0); const ref = cpRef(cf, idx);
+      return callPopsPushes(ref.descriptor, true);
+    }
+    case "invokestatic": {
+      const idx = u2At(b, 0); const ref = cpRef(cf, idx);
+      return callPopsPushes(ref.descriptor, false);
+    }
+    case "invokedynamic": {
+      const idx = u2At(b, 0);
+      const e = cf.cp[idx];
+      if (!e || e.tag !== 18) return { error: `Bad invokedynamic CP index ${idx}` };
+      const nat = cpNat(cf, e.natIndex);
+      const r = callPopsPushes(nat.descriptor, false);
+      return r;
+    }
+    case "multianewarray": {
+      const dims = b[2];
+      return { pops: dims, pushes: 1 };
+    }
+    case "athrow": case "ireturn": case "lreturn": case "freturn": case "dreturn": case "areturn":
+      return { pops: ins.name === "athrow" ? 1 : 1, pushes: 0 };
+    case "return": case "goto": case "goto_w": case "tableswitch": case "lookupswitch":
+      return { pops: ins.name === "tableswitch" || ins.name === "lookupswitch" ? 1 : 0, pushes: 0 };
+    case "monitorenter": case "monitorexit": return { pops: 1, pushes: 0 };
+    case "jsr": case "jsr_w": return { pops: 0, pushes: 1 };
+    case "ret": return { pops: 0, pushes: 0 };
+    case "wide": return { pops: 0, pushes: 0 };
+    default:
+      void op;
+      return { error: `Unknown opcode ${ins.name} (0x${op.toString(16)})` };
+  }
+}
+
+export function branchTarget(ins: Instruction): number | null {
+  const b = ins.operands;
+  switch (ins.name) {
+    case "ifeq": case "ifne": case "iflt": case "ifge": case "ifgt": case "ifle":
+    case "if_icmpeq": case "if_icmpne": case "if_icmplt": case "if_icmpge": case "if_icmpgt": case "if_icmple":
+    case "if_acmpeq": case "if_acmpne": case "goto": case "ifnull": case "ifnonnull": case "jsr":
+      return ins.offset + i2At(b, 0);
+    case "goto_w": case "jsr_w":
+      return ins.offset + i4At(b, 0);
+    default: return null;
+  }
+}
+
+export function switchTargets(ins: Instruction): number[] {
+  const b = ins.operands;
+  const pad = (4 - ((ins.offset + 1) % 4)) % 4;
+  const at = (i: number) => i4At(b, i);
+  const base = pad;
+  const def = ins.offset + at(base);
+  const out = [def];
+  if (ins.name === "tableswitch") {
+    const low = at(base + 4);
+    const high = at(base + 8);
+    for (let v = low; v <= high; v++) out.push(ins.offset + at(base + 12 + (v - low) * 4));
+  } else {
+    const n = at(base + 4);
+    for (let i = 0; i < n; i++) out.push(ins.offset + at(base + 12 + i * 8));
+  }
+  return out;
+}
+
+export interface HeightInfo {
+  heightIn: Map<number, number>;
+  maxHeight: number;
+  error: string | null;
+}
+
+export function simulateHeights(method: ClassMethod, cf: ClassFile): HeightInfo {
+  const heightIn = new Map<number, number>();
+  const byOffset = new Map(method.instructions.map((i) => [i.offset, i]));
+  if (method.instructions.length === 0) return { heightIn, maxHeight: 0, error: "Method has no code" };
+  const worklist: number[] = [0];
+  heightIn.set(0, 0);
+  let maxHeight = 0;
+  let guard = 0;
+  while (worklist.length) {
+    if (++guard > 1_000_000) return { heightIn, maxHeight, error: "Stack simulation did not converge" };
+    const offset = worklist.pop()!;
+    const ins = byOffset.get(offset);
+    if (!ins) return { heightIn, maxHeight, error: `Branch target ${offset} is not an instruction boundary` };
+    const h = heightIn.get(offset)!;
+    // wide handling: effect depends on sub-opcode
+    let eff: InsEffect | { error: string };
+    if (ins.name === "wide") {
+      const sub = ins.operands[0];
+      if (sub === 0x84) eff = { pops: 0, pushes: 0 }; // iinc
+      else if (sub >= 0x15 && sub <= 0x19) eff = { pops: 0, pushes: 1 }; // load
+      else if (sub >= 0x36 && sub <= 0x3a) eff = { pops: 1, pushes: 0 }; // store
+      else eff = { error: `Unsupported wide sub-opcode 0x${sub.toString(16)}` };
+    } else {
+      eff = stackEffect(cf, ins);
+    }
+    if ("error" in eff) return { heightIn, maxHeight, error: eff.error };
+    if (h < eff.pops) return { heightIn, maxHeight, error: `Operand stack underflow at ${ins.name} (offset ${offset})` };
+    const hOut = h - eff.pops + eff.pushes;
+    maxHeight = Math.max(maxHeight, h, hOut);
+    const succs = successors(ins, byOffset);
+    for (const s of succs) {
+      const prev = heightIn.get(s);
+      if (prev === undefined) { heightIn.set(s, hOut); worklist.push(s); }
+      else if (prev !== hOut) {
+        return { heightIn, maxHeight, error: `Inconsistent operand-stack height at offset ${s} (${prev} vs ${hOut})` };
+      }
+    }
+  }
+  if (heightIn.size !== byOffset.size) {
+    // unreachable instructions exist; that's legal JVM but flag as error for translator subset
+    const missing = [...byOffset.keys()].filter((o) => !heightIn.has(o));
+    if (missing.length) return { heightIn, maxHeight, error: `Unreachable bytecode at offset(s) ${missing.slice(0, 5).join(", ")}` };
+  }
+  return { heightIn, maxHeight, error: null };
+}
+
+function successors(ins: Instruction, byOffset: Map<number, Instruction>): number[] {
+  const fall = ins.offset + ins.length;
+  const hasFall = byOffset.has(fall);
+  switch (ins.name) {
+    case "goto": case "goto_w": case "jsr_w": case "jsr": {
+      const t = branchTarget(ins);
+      return t === null ? [] : [t];
+    }
+    case "tableswitch": case "lookupswitch":
+      return switchTargets(ins);
+    case "ifeq": case "ifne": case "iflt": case "ifge": case "ifgt": case "ifle":
+    case "if_icmpeq": case "if_icmpne": case "if_icmplt": case "if_icmpge": case "if_icmpgt": case "if_icmple":
+    case "if_acmpeq": case "if_acmpne": case "ifnull": case "ifnonnull": {
+      const t = branchTarget(ins)!;
+      return hasFall ? [t, fall] : [t];
+    }
+    case "ireturn": case "lreturn": case "freturn": case "dreturn": case "areturn": case "return":
+    case "athrow": case "ret":
+      return [];
+    default:
+      return hasFall ? [fall] : [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// JDK call classification
+
+export type CallPlan =
+  | { type: "local"; entry: MethodEntry }
+  | { type: "host"; importName: string }
+  | { type: "inline"; id: string; importName?: string }
+  | { type: "dispatch"; declaring: string; name: string; descriptor: string }
+  | { type: "printlnObject"; stream: "out" | "err"; newline: boolean }
+  | { type: "noop" }
+  | { type: "unsupported"; reason: string };
+
+function parseDesc(desc: string) {
+  return parseMethodDescriptor(desc);
+}
+
+/** Whitelisted JDK static/instance calls that map to host imports or inline code. */
+export function classifyExternalCall(owner: string, name: string, desc: string, kind: string): CallPlan {
+  const key = `${owner}#${name}${desc}`;
+  // println modifiers handled specially at call sites with PrintStream owner.
+  const host = (n: string): CallPlan => ({ type: "host", importName: n });
+  const inline = (id: string): CallPlan => ({ type: "inline", id });
+
+  switch (key) {
+    // String instance methods (also reachable via dispatch fallback)
+    case "java/lang/String#length()I": return inline("stringLength");
+    case "java/lang/String#isEmpty()Z": return inline("stringIsEmpty");
+    case "java/lang/String#charAt(I)C": return host("strCharAt");
+    case "java/lang/String#equals(Ljava/lang/Object;)Z": return host("strEquals");
+    case "java/lang/String#hashCode()I": return host("strHashCode");
+    case "java/lang/String#concat(Ljava/lang/String;)Ljava/lang/String;": return host("strConcat");
+    case "java/lang/String#contains(Ljava/lang/CharSequence;)Z": return host("strContains");
+    case "java/lang/String#startsWith(Ljava/lang/String;)Z": return host("strStartsWith");
+    case "java/lang/String#endsWith(Ljava/lang/String;)Z": return host("strEndsWith");
+    case "java/lang/String#compareTo(Ljava/lang/String;)I": return host("strCompareTo");
+    case "java/lang/String#compareTo(Ljava/lang/Object;)I": return host("strCompareTo");
+    case "java/lang/String#indexOf(Ljava/lang/String;)I": return host("strIndexOf");
+    case "java/lang/String#indexOf(Ljava/lang/String;I)I": return host("strIndexOfFrom");
+    case "java/lang/String#indexOf(I)I": return host("strIndexOfChar");
+    case "java/lang/String#substring(I)Ljava/lang/String;": return host("strSubstring");
+    case "java/lang/String#substring(II)Ljava/lang/String;": return host("strSubstring2");
+    case "java/lang/String#trim()Ljava/lang/String;": return host("strTrim");
+    case "java/lang/String#toUpperCase()Ljava/lang/String;": return host("strUpper");
+    case "java/lang/String#toLowerCase()Ljava/lang/String;": return host("strLower");
+    case "java/lang/String#toString()Ljava/lang/String;": return inline("identity");
+    case "java/lang/String#valueOf(Ljava/lang/Object;)Ljava/lang/String;": return host("objToString");
+    case "java/lang/String#valueOf(Ljava/lang/String;)Ljava/lang/String;": return inline("identity");
+    case "java/lang/String#valueOf(I)Ljava/lang/String;": return host("intToString");
+    case "java/lang/String#valueOf(J)Ljava/lang/String;": return host("longToString");
+    case "java/lang/String#valueOf(F)Ljava/lang/String;": return host("floatToString");
+    case "java/lang/String#valueOf(D)Ljava/lang/String;": return host("doubleToString");
+    case "java/lang/String#valueOf(Z)Ljava/lang/String;": return host("boolToString");
+    case "java/lang/String#valueOf(C)Ljava/lang/String;": return host("charToString");
+    case "java/lang/CharSequence#length()I": return inline("stringLengthOrSb");
+    case "java/lang/CharSequence#charAt(I)C": return inline("charAtAny");
+    case "java/lang/CharSequence#toString()Ljava/lang/String;": return inline("identity");
+    // StringBuilder / StringBuffer
+    case "java/lang/StringBuilder#append(Ljava/lang/String;)Ljava/lang/StringBuilder;": return host("sbAppendStr");
+    case "java/lang/StringBuilder#append(Ljava/lang/CharSequence;)Ljava/lang/StringBuilder;": return host("sbAppendStr");
+    case "java/lang/StringBuilder#append(C)Ljava/lang/StringBuilder;": return host("sbAppendChar");
+    case "java/lang/StringBuilder#append(I)Ljava/lang/StringBuilder;": return host("sbAppendInt");
+    case "java/lang/StringBuilder#append(J)Ljava/lang/StringBuilder;": return host("sbAppendLong");
+    case "java/lang/StringBuilder#append(F)Ljava/lang/StringBuilder;": return host("sbAppendFloat");
+    case "java/lang/StringBuilder#append(D)Ljava/lang/StringBuilder;": return host("sbAppendDouble");
+    case "java/lang/StringBuilder#append(Z)Ljava/lang/StringBuilder;": return host("sbAppendBool");
+    case "java/lang/StringBuilder#append(Ljava/lang/Object;)Ljava/lang/StringBuilder;": return inline("sbAppendObject");
+    case "java/lang/StringBuilder#toString()Ljava/lang/String;": return host("sbToString");
+    case "java/lang/StringBuilder#length()I": return inline("sbLength");
+    case "java/lang/StringBuilder#charAt(I)C": return host("sbCharAt");
+    case "java/lang/StringBuffer#append(Ljava/lang/String;)Ljava/lang/StringBuffer;": return host("sbAppendStr");
+    case "java/lang/StringBuffer#append(I)Ljava/lang/StringBuffer;": return host("sbAppendInt");
+    case "java/lang/StringBuffer#append(J)Ljava/lang/StringBuffer;": return host("sbAppendLong");
+    case "java/lang/StringBuffer#append(C)Ljava/lang/StringBuffer;": return host("sbAppendChar");
+    case "java/lang/StringBuffer#append(Z)Ljava/lang/StringBuffer;": return host("sbAppendBool");
+    case "java/lang/StringBuffer#append(D)Ljava/lang/StringBuffer;": return host("sbAppendDouble");
+    case "java/lang/StringBuffer#append(F)Ljava/lang/StringBuffer;": return host("sbAppendFloat");
+    case "java/lang/StringBuffer#toString()Ljava/lang/String;": return host("sbToString");
+    case "java/lang/StringBuffer#length()I": return inline("sbLength");
+    // Math
+    case "java/lang/Math#max(II)I": return inline("mathMaxI");
+    case "java/lang/Math#min(II)I": return inline("mathMinI");
+    case "java/lang/Math#max(JJ)J": return inline("mathMaxJ");
+    case "java/lang/Math#min(JJ)J": return inline("mathMinJ");
+    case "java/lang/Math#max(FF)F": return host("mathMaxF");
+    case "java/lang/Math#min(FF)F": return host("mathMinF");
+    case "java/lang/Math#max(DD)D": return host("mathMaxD");
+    case "java/lang/Math#min(DD)D": return host("mathMinD");
+    case "java/lang/Math#abs(I)I": return inline("mathAbsI");
+    case "java/lang/Math#abs(J)J": return inline("mathAbsJ");
+    case "java/lang/Math#abs(F)F": return inline("mathAbsF");
+    case "java/lang/Math#abs(D)D": return inline("mathAbsD");
+    case "java/lang/Math#sqrt(D)D": return inline("mathSqrtD");
+    case "java/lang/Math#floor(D)D": return inline("mathFloorD");
+    case "java/lang/Math#ceil(D)D": return inline("mathCeilD");
+    case "java/lang/Math#pow(DD)D": return host("mathPow");
+    case "java/lang/Math#round(F)I": return inline("mathRoundF");
+    case "java/lang/Math#round(D)J": return inline("mathRoundD");
+    // Boxing / parsing
+    case "java/lang/Integer#valueOf(I)Ljava/lang/Integer;": return host("boxInt");
+    case "java/lang/Long#valueOf(J)Ljava/lang/Long;": return host("boxLong");
+    case "java/lang/Float#valueOf(F)Ljava/lang/Float;": return host("boxFloat");
+    case "java/lang/Double#valueOf(D)Ljava/lang/Double;": return host("boxDouble");
+    case "java/lang/Boolean#valueOf(Z)Ljava/lang/Boolean;": return host("boxBool");
+    case "java/lang/Character#valueOf(C)Ljava/lang/Character;": return host("boxChar");
+    case "java/lang/Integer#intValue()I": return inline("unboxI32");
+    case "java/lang/Long#longValue()J": return inline("unboxI64");
+    case "java/lang/Float#floatValue()F": return inline("unboxF32");
+    case "java/lang/Double#doubleValue()D": return inline("unboxF64");
+    case "java/lang/Boolean#booleanValue()Z": return inline("unboxI32");
+    case "java/lang/Character#charValue()C": return inline("unboxI32");
+    case "java/lang/Integer#toString(I)Ljava/lang/String;": return host("intToString");
+    case "java/lang/Long#toString(J)Ljava/lang/String;": return host("longToString");
+    case "java/lang/Double#toString(D)Ljava/lang/String;": return host("doubleToString");
+    case "java/lang/Float#toString(F)Ljava/lang/String;": return host("floatToString");
+    case "java/lang/Integer#parseInt(Ljava/lang/String;)I": return host("parseInt");
+    case "java/lang/Long#parseLong(Ljava/lang/String;)J": return host("parseLong");
+    case "java/lang/Double#parseDouble(Ljava/lang/String;)D": return host("parseDouble");
+    // Object methods reached via dispatch fallback (not direct classify)
+    case "java/lang/Object#toString()Ljava/lang/String;": return host("objToString");
+    case "java/lang/Object#hashCode()I": return inline("identityHash");
+    case "java/lang/Object#equals(Ljava/lang/Object;)Z": return inline("equalsIdentity");
+    // PrintStream (System.out / System.err)
+    default:
+      break;
+  }
+
+  if (owner === "java/io/PrintStream" || owner === "java/lang/PrintStream") {
+    // We can't know out vs err from the owner alone; the emitter special-cases
+    // PrintStream calls based on the receiver value. Coverage approves here.
+    if (name === "println" || name === "print") return inline("printStream");
+    return { type: "unsupported", reason: `PrintStream.${name} is not supported (only print/println overloads are)` };
+  }
+
+  if (owner.startsWith("java/") || owner.startsWith("javax/") || owner.startsWith("jdk/") || owner.startsWith("sun/")) {
+    if (kind === "invokestatic") {
+      return { type: "unsupported", reason: `JDK API not in the translated subset: ${owner.replace(/\//g, ".")}.${name}${desc}` };
+    }
+    return { type: "unsupported", reason: `JDK API not in the translated subset: ${owner.replace(/\//g, ".")}.${name}${desc}` };
+  }
+  return { type: "unsupported", reason: `External dependency class not present in package: ${owner.replace(/\//g, ".")}.${name}` };
+}
+
+function isJdkClass(name: string) {
+  return name.startsWith("java/") || name.startsWith("javax/") || name.startsWith("jdk/") || name.startsWith("sun/") || name.startsWith("com/sun/");
+}
+
+// ---------------------------------------------------------------------------
+// Coverage assessment
+
+export interface UnsupportedItem {
+  where: string; // ClassName.method
+  reason: string;
+}
+
+export interface CoverageResult {
+  ok: boolean;
+  entryKey: string;
+  reachable: Map<string, MethodEntry>;
+  reachableClasses: Set<string>;
+  heights: Map<string, HeightInfo>;
+  reasons: UnsupportedItem[];
+  warnings: string[];
+  usedImports: Set<string>;
+  stringConstants: Set<string>;
+}
+
+const UNSUPPORTED_OPS = new Set([
+  "athrow", "monitorenter", "monitorexit", "jsr", "jsr_w", "ret", "multianewarray",
+]);
+
+export function assessTranslation(
+  ctx: TranslatorContext,
+  entryClass: string,
+  entryName = "main",
+  entryDesc = "([Ljava/lang/String;)V"
+): CoverageResult {
+  const entry = resolveMethodFrom(ctx, entryClass, entryName, entryDesc);
+  const reasons: UnsupportedItem[] = [];
+  const warnings: string[] = [];
+  const reachable = new Map<string, MethodEntry>();
+  const reachableClasses = new Set<string>();
+  const heights = new Map<string, HeightInfo>();
+  const usedImports = new Set<string>();
+  const stringConstants = new Set<string>();
+  const seenReason = new Set<string>();
+  const addReason = (where: string, reason: string) => {
+    const k = where + "|" + reason;
+    if (seenReason.has(k)) return;
+    seenReason.add(k);
+    reasons.push({ where, reason });
+  };
+
+  if (!entry) {
+    return {
+      ok: false, entryKey: "", reachable, reachableClasses, heights,
+      reasons: [{ where: entryClass, reason: `Entry point ${entryName}${entryDesc} not found` }],
+      warnings, usedImports, stringConstants,
+    };
+  }
+
+  const queue: MethodEntry[] = [entry];
+  // Seed <clinit> methods for classes as they become reachable.
+  const clinitSeeded = new Set<string>();
+  const maybeSeedClinit = (className: string) => {
+    if (clinitSeeded.has(className)) return;
+    clinitSeeded.add(className);
+    const cf = ctx.classes.get(className);
+    const clinit = cf?.methods.find((m) => m.name === "<clinit>");
+    if (clinit) queue.push({ owner: className, method: clinit, key: methodKey(className, "<clinit>", "()V") });
+  };
+
+  const pseudoRegister = (name: string) => { ctx.referencedClasses.add(name); };
+
+  while (queue.length) {
+    const item = queue.shift()!;
+    if (reachable.has(item.key)) continue;
+    reachable.set(item.key, item);
+    reachableClasses.add(item.owner);
+    maybeSeedClinit(item.owner);
+    const cf = ctx.classes.get(item.owner);
+    if (!cf) continue;
+    const where = `${item.owner.replace(/\//g, ".")}.${item.method.name}`;
+    if (!item.method.code) {
+      if ((item.method.access & 0x0400) !== 0) continue; // abstract: never dispatched to directly
+      addReason(where, "Method has no code attribute (native or abstract)");
+      continue;
+    }
+    const hinfo = simulateHeights(item.method, cf);
+    heights.set(item.key, hinfo);
+    if (hinfo.error) addReason(where, `Bytecode validation failed: ${hinfo.error}`);
+
+    if (item.method.exceptions.length > 0) {
+      addReason(where, "try/catch exception handlers are not translated (exceptions are unsupported in this subset)");
+    }
+    if ((item.method.access & 0x0100) !== 0) addReason(where, "Method is native (JNI)");
+    pseudoRegister(item.owner);
+
+    const enqueueLocal = (e: MethodEntry | null, ctxStr: string) => {
+      if (!e) { addReason(where, ctxStr); return; }
+      queue.push(e);
+    };
+
+    for (const ins of item.method.instructions) {
+      if (UNSUPPORTED_OPS.has(ins.name)) {
+        addReason(where, `Instruction ${ins.name} is not supported`);
+      }
+      const b = ins.operands;
+      switch (ins.name) {
+        case "ldc": case "ldc_w": case "ldc2_w": {
+          const idx = ins.name === "ldc" ? b[0] : u2At(b, 0);
+          const e = cf.cp[idx];
+          if (!e) { addReason(where, `Bad constant pool index ${idx}`); break; }
+          if (e.tag === 8) stringConstants.add(cpStringValue(cf, idx));
+          else if (e.tag === 7) addReason(where, "Class literals (ldc Class) are not supported");
+          else if (e.tag !== 3 && e.tag !== 4 && e.tag !== 5 && e.tag !== 6) {
+            addReason(where, `ldc of constant-pool tag ${e.tag} is not supported`);
+          }
+          break;
+        }
+        case "new": {
+          const target = cpClassName(cf, u2At(b, 0));
+          pseudoRegister(target);
+          reachableClasses.add(target);
+          maybeSeedClinit(target);
+          if (!ctx.classes.has(target) && !PSEUDO_SIZE[target]) {
+            if (isJdkClass(target)) addReason(where, `Allocation of JDK class ${target.replace(/\//g, ".")} is not supported`);
+            else addReason(where, `Allocation of missing external class ${target.replace(/\//g, ".")}`);
+          }
+          break;
+        }
+        case "getstatic": case "putstatic": case "getfield": case "putfield": {
+          const ref = cpRef(cf, u2At(b, 0));
+          pseudoRegister(ref.owner);
+          reachableClasses.add(ref.owner);
+          maybeSeedClinit(ref.owner);
+          const isStatic = ins.name.endsWith("static");
+          if (ref.owner === "java/lang/System" && !isStatic === false) { /* getstatic System.out */ }
+          if (ref.owner === "java/lang/System" && (ref.name === "out" || ref.name === "err" || ref.name === "in")) {
+            if (ins.name !== "getstatic") addReason(where, `Writing System.${ref.name} is not supported`);
+            break;
+          }
+          if (!ctx.classes.has(ref.owner) && !PSEUDO_CLASS_OF[ref.owner]) {
+            if (ins.name === "getstatic" && isJdkClass(ref.owner)) {
+              addReason(where, `JDK static field ${ref.owner.replace(/\//g, ".")}.${ref.name} is not supported`);
+            } else if (!isJdkClass(ref.owner)) {
+              addReason(where, `Field of missing external class ${ref.owner.replace(/\//g, ".")}.${ref.name}`);
+            } else {
+              addReason(where, `Field of unsupported JDK class ${ref.owner.replace(/\//g, ".")}.${ref.name}`);
+            }
+            break;
+          }
+          if (ctx.classes.has(ref.owner) && isStatic) {
+            const holder = findField(ctx, ref.owner, ref.name, ref.descriptor, true);
+            if (!holder) addReason(where, `Static field ${ref.owner}.${ref.name} not found in package`);
+          }
+          if (!isStatic && ctx.classes.has(ref.owner)) {
+            const holder = findField(ctx, ref.owner, ref.name, ref.descriptor, false);
+            if (!holder) addReason(where, `Field ${ref.owner}.${ref.name}:${ref.descriptor} not found in package`);
+          }
+          break;
+        }
+        case "checkcast": case "instanceof": {
+          const target = cpClassName(cf, u2At(b, 0));
+          pseudoRegister(target);
+          if (!target.startsWith("[") && !ctx.classes.has(target) && !PSEUDO_CLASS_OF[target] && !PSEUDO_INTERFACES[target] && !ctx.knownInterfaces.has(target)) {
+            warnings.push(`${where}: cast/instanceof target ${target.replace(/\//g, ".")} is not in the package; it will never match`);
+          }
+          break;
+        }
+        case "anewarray": {
+          const target = cpClassName(cf, u2At(b, 0));
+          pseudoRegister(target);
+          break;
+        }
+        case "invokestatic": case "invokespecial": case "invokevirtual": case "invokeinterface": {
+          const ref = cpRef(cf, u2At(b, 0));
+          pseudoRegister(ref.owner);
+          const kindName = ins.name;
+          if (kindName === "invokestatic") {
+            const local = resolveMethodFrom(ctx, ref.owner, ref.name, ref.descriptor);
+            if (local && ctx.classes.has(local.owner)) { queue.push(local); maybeSeedClinit(ref.owner); break; }
+            const plan = classifyExternalCall(ref.owner, ref.name, ref.descriptor, kindName);
+            if (plan.type === "host") usedImports.add(plan.importName);
+            else if (plan.type === "unsupported") addReason(where, plan.reason);
+            else if (plan.type === "inline") { /* no imports */ }
+            else addReason(where, `Static call ${ref.owner}.${ref.name} could not be resolved`);
+          } else if (kindName === "invokespecial") {
+            if (ref.name === "<init>") {
+              const local = resolveMethodFrom(ctx, ref.owner, "<init>", ref.descriptor);
+              // constructors are not inherited; require exact class
+              const cfT = ctx.classes.get(ref.owner);
+              const exact = cfT ? findMethodIn(cfT, "<init>", ref.descriptor) : null;
+              if (exact) { queue.push({ owner: ref.owner, method: exact, key: methodKey(ref.owner, "<init>", ref.descriptor) }); maybeSeedClinit(ref.owner); break; }
+              void local;
+              const plan = classifyCtor(ref.owner, ref.descriptor);
+              if (plan.type === "host") usedImports.add(plan.importName);
+              else if (plan.type === "unsupported") addReason(where, plan.reason);
+              break;
+            }
+            const local = resolveMethodFrom(ctx, item.owner, ref.name, ref.descriptor) ?? resolveMethodFrom(ctx, ref.owner, ref.name, ref.descriptor);
+            if (local) { queue.push(local); break; }
+            addReason(where, `invokespecial target ${ref.owner}.${ref.name} not found`);
+          } else {
+            // virtual / interface
+            if (ref.name === "getClass" && ref.descriptor === "()Ljava/lang/Class;") {
+              addReason(where, "Object.getClass() reflection is not supported");
+              break;
+            }
+            if (ref.owner === "java/io/PrintStream" || ref.owner === "java/lang/PrintStream") {
+              const plan = classifyExternalCall(ref.owner, ref.name, ref.descriptor, kindName);
+              if (plan.type === "unsupported") addReason(where, plan.reason);
+              break;
+            }
+            const declaringKnown = ctx.classes.has(ref.owner) || PSEUDO_CLASS_OF[ref.owner] !== undefined || ctx.knownInterfaces.has(ref.owner);
+            // enqueue all overriding impls in package
+            let enqueued = 0;
+            for (const cname of ctx.classes.keys()) {
+              if (isAssignableTo(ctx, cname, ref.owner)) {
+                const impl = resolveMethodFrom(ctx, cname, ref.name, ref.descriptor);
+                if (impl) { queue.push(impl); enqueued++; }
+              }
+            }
+            const declImpl = resolveMethodFrom(ctx, ref.owner, ref.name, ref.descriptor);
+            if (declImpl) queue.push(declImpl);
+            if (!declaringKnown && enqueued === 0) {
+              if (ref.owner === "java/lang/Object") { /* groups handle */ }
+              else if (isJdkClass(ref.owner)) {
+                const plan = classifyExternalCall(ref.owner, ref.name, ref.descriptor, kindName);
+                if (plan.type === "unsupported") addReason(where, plan.reason);
+              } else {
+                addReason(where, `Virtual call on missing external type ${ref.owner.replace(/\//g, ".")}.${ref.name}`);
+              }
+            }
+            if (isJdkClass(ref.owner) && !ctx.classes.has(ref.owner)) {
+              // verify a pseudo implementation exists somewhere
+              const anyPseudo = Object.keys(PSEUDO_CLASS_OF).some((pc) =>
+                isAssignableTo(ctx, pc, ref.owner) && classifyExternalCall(pc === ref.owner ? pc : ref.owner, ref.name, ref.descriptor, kindName).type !== "unsupported" ||
+                classifyExternalCall(ref.owner, ref.name, ref.descriptor, kindName).type !== "unsupported");
+              if (!anyPseudo) {
+                const plan = classifyExternalCall(ref.owner, ref.name, ref.descriptor, kindName);
+                if (plan.type === "unsupported" && ref.owner !== "java/lang/Object") addReason(where, plan.reason);
+              }
+              if (ref.owner === "java/lang/String" || ref.owner === "java/lang/CharSequence") {
+                const plan = classifyExternalCall("java/lang/String", ref.name, ref.descriptor, kindName);
+                if (plan.type === "host") usedImports.add(plan.importName);
+              }
+            }
+            enqueueLocal; // (void reference)
+          }
+          break;
+        }
+        case "invokedynamic": {
+          const idx = u2At(b, 0);
+          const e = cf.cp[idx];
+          if (!e || e.tag !== 18) { addReason(where, "Bad invokedynamic"); break; }
+          const boot = item.method.bootstrapMethods[e.bootstrapIndex];
+          if (!boot) { addReason(where, "Missing BootstrapMethods entry"); break; }
+          const handle = cf.cp[boot.handleRefIndex];
+          if (!handle || handle.tag !== 15) { addReason(where, "Bad bootstrap handle"); break; }
+          const href = cpRef(cf, handle.refIndex);
+          if (href.owner === "java/lang/invoke/StringConcatFactory" && href.name === "makeConcatWithConstants") {
+            const template = concatRecipeOf(cf, boot);
+            stringConstants.add(template);
+            // intern literal chunks
+            for (const chunk of template.split("\u0001")) if (chunk) stringConstants.add(chunk);
+            warnings.push(`${where}: string concatenation via invokedynamic translated from the bootstrap template`);
+          } else {
+            addReason(where, `invokedynamic via ${href.owner}.${href.name} is not supported (only StringConcatFactory string concatenation)`);
+          }
+          break;
+        }
+        case "wide": {
+          const sub = b[0];
+          if (!(sub === 0x84 || (sub >= 0x15 && sub <= 0x19) || (sub >= 0x36 && sub <= 0x3a))) {
+            addReason(where, `wide opcode 0x${sub.toString(16)} not supported`);
+          }
+          break;
+        }
+        default: break;
+      }
+    }
+  }
+
+  // usedImports completeness: scan reachable host-plans again cheaply
+  for (const item of reachable.values()) {
+    const cf = ctx.classes.get(item.owner)!;
+    for (const ins of item.method.instructions) {
+      if (ins.name !== "invokevirtual" && ins.name !== "invokestatic" && ins.name !== "invokeinterface" && ins.name !== "invokespecial") continue;
+      const ref = cpRef(cf, u2At(ins.operands, 0));
+      const plan = classifyExternalCall(ref.owner, ref.name, ref.descriptor, ins.name);
+      if (plan.type === "host") usedImports.add(plan.importName);
+      if (plan.type === "inline" && plan.importName) usedImports.add(plan.importName);
+      if (ins.name === "invokevirtual" && ref.name === "toString") {
+        // dispatch will need objToString for Object fallback
+        usedImports.add("objToString");
+      }
+    }
+  }
+  usedImports.add("emptyStringArray");
+  if (warnings.length === 0) { /* noop */ }
+  return {
+    ok: reasons.length === 0,
+    entryKey: entry.key,
+    reachable, reachableClasses, heights, reasons,
+    warnings: [...new Set(warnings)],
+    usedImports, stringConstants,
+  };
+}
+
+export function classifyCtor(owner: string, desc: string): CallPlan {
+  switch (`${owner}#<init>${desc}`) {
+    case "java/lang/Object#<init>()V": return { type: "noop" };
+    case "java/lang/String#<init>()V": return { type: "noop" };
+    case "java/lang/String#<init>(Ljava/lang/String;)V": return { type: "host", importName: "strInit" };
+    case "java/lang/StringBuilder#<init>()V": return { type: "noop" };
+    case "java/lang/StringBuffer#<init>()V": return { type: "noop" };
+    case "java/lang/StringBuilder#<init>(Ljava/lang/String;)V": return { type: "host", importName: "sbInitStr" };
+    case "java/lang/StringBuffer#<init>(Ljava/lang/String;)V": return { type: "host", importName: "sbInitStr" };
+    case "java/lang/Integer#<init>(I)V": return { type: "host", importName: "initBoxInt" };
+    case "java/lang/Long#<init>(J)V": return { type: "host", importName: "initBoxLong" };
+    case "java/lang/Float#<init>(F)V": return { type: "host", importName: "initBoxFloat" };
+    case "java/lang/Double#<init>(D)V": return { type: "host", importName: "initBoxDouble" };
+    default:
+      if (isJdkClass(owner)) return { type: "unsupported", reason: `Constructor ${owner.replace(/\//g, ".")}${desc} is not supported` };
+      return { type: "unsupported", reason: `Constructor of missing external class ${owner.replace(/\//g, "." )}${desc}` };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WASM binary encoding helpers
+
+export function uleb(n: number): number[] {
+  const out: number[] = [];
+  let v = n >>> 0;
+  do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; out.push(b); } while (v);
+  return out;
+}
+export function sleb(n: number | bigint): number[] {
+  const out: number[] = [];
+  let v = typeof n === "bigint" ? n : BigInt(n);
+  let more = true;
+  while (more) {
+    let b = Number(v & 0x7fn);
+    v >>= 7n;
+    if ((v === 0n && (b & 0x40) === 0) || (v === -1n && (b & 0x40) !== 0)) more = false;
+    else b |= 0x80;
+    out.push(b);
+  }
+  return out;
+}
+export const VT: Record<string, number> = { i32: 0x7f, i64: 0x7e, f32: 0x7d, f64: 0x7c, func: 0x70 };
+export function wasmTypeOf(t: JvmType): string {
+  return t.wasm === "void" ? "void" : t.wasm;
+}
+export function funcTypeBytes(params: string[], results: string[]): number[] {
+  return [0x60, ...uleb(params.length), ...params.map((p) => VT[p]), ...uleb(results.length), ...results.map((r) => VT[r])];
+}
+export function section(id: number, payload: number[]): number[] {
+  return [id, ...uleb(payload.length), ...payload];
+}
+export function vec(items: number[][]): number[] {
+  return [...uleb(items.length), ...items.flat()];
+}
+
+export const OP = {
+  unreachable: 0x00, block: 0x02, loop: 0x03, if_: 0x04, else_: 0x05, end: 0x0b,
+  br: 0x0c, br_if: 0x0d, br_table: 0x0e, return_: 0x0f, call: 0x10, call_indirect: 0x11,
+  drop: 0x1a, select: 0x1b,
+  local_get: 0x20, local_set: 0x21, local_tee: 0x22,
+  i32_load: 0x28, i64_load: 0x29, f32_load: 0x2a, f64_load: 0x2b,
+  i32_load8_s: 0x2c, i32_load8_u: 0x2d, i32_load16_s: 0x2e, i32_load16_u: 0x2f,
+  i64_load8_s: 0x30, i64_load16_s: 0x32, i64_load32_s: 0x34,
+  i32_store: 0x36, i64_store: 0x37, f32_store: 0x38, f64_store: 0x39,
+  i32_store8: 0x3a, i32_store16: 0x3b,
+  memory_size: 0x3f, memory_grow: 0x40,
+  i32_const: 0x41, i64_const: 0x42, f32_const: 0x43, f64_const: 0x44,
+  i32_eqz: 0x45, i32_eq: 0x46, i32_ne: 0x47, i32_lt_s: 0x48, i32_lt_u: 0x49,
+  i32_gt_s: 0x4a, i32_gt_u: 0x4b, i32_le_s: 0x4c, i32_le_u: 0x4d, i32_ge_s: 0x4e, i32_ge_u: 0x4f,
+  i64_eqz: 0x50, i64_eq: 0x51, i64_ne: 0x52, i64_lt_s: 0x53, i64_gt_s: 0x55,
+  f32_eq: 0x5b, f32_ne: 0x5c, f32_lt: 0x5d, f32_gt: 0x5e, f32_le: 0x5f, f32_ge: 0x60,
+  f64_eq: 0x61, f64_ne: 0x62, f64_lt: 0x63, f64_gt: 0x64, f64_le: 0x65, f64_ge: 0x66,
+  i32_add: 0x6a, i32_sub: 0x6b, i32_mul: 0x6c, i32_div_s: 0x6d, i32_rem_s: 0x6f,
+  i32_and: 0x71, i32_or: 0x72, i32_xor: 0x73, i32_shl: 0x74, i32_shr_s: 0x75, i32_shr_u: 0x76,
+  i64_add: 0x7c, i64_sub: 0x7d, i64_mul: 0x7e, i64_div_s: 0x7f, i64_rem_s: 0x81,
+  i64_and: 0x83, i64_or: 0x84, i64_xor: 0x85, i64_shl: 0x86, i64_shr_s: 0x87, i64_shr_u: 0x88,
+  f32_abs: 0x8b, f32_neg: 0x8c, f32_add: 0x92, f32_sub: 0x93, f32_mul: 0x94, f32_div: 0x95,
+  f64_abs: 0x99, f64_neg: 0x9a, f64_add: 0xa0, f64_sub: 0xa1, f64_mul: 0xa2, f64_div: 0xa3,
+  f64_sqrt: 0x9f, f64_floor: 0x9c, f64_ceil: 0x9b,
+  i32_wrap_i64: 0xa7, i64_extend_i32_s: 0xac, i64_extend_i32_u: 0xad,
+  f32_demote_f64: 0xb6, f64_promote_f32: 0xbb,
+  i32_reinterpret_f32: 0xbc, i64_reinterpret_f64: 0xbd, f32_reinterpret_i32: 0xbe, f64_reinterpret_i64: 0xbf,
+  i32_extend8_s: 0xc0, i32_extend16_s: 0xc1, i64_extend8_s: 0xc2, i64_extend16_s: 0xc3, i64_extend32_s: 0xc4,
+  f32_convert_i32_s: 0xb2, f32_convert_i64_s: 0xb4, f64_convert_i32_s: 0xb7, f64_convert_i64_s: 0xb9,
+  i32_trunc_f64_s: 0xaa, i64_trunc_f64_s: 0xb0, i64_trunc_f32_s: 0xae,
+};
+// Correct multi-byte op encodings:
+export const TRUNC_SAT = {
+  i32_f32_s: [0xfc, 0x00], i32_f64_s: [0xfc, 0x02], i64_f32_s: [0xfc, 0x04], i64_f64_s: [0xfc, 0x06],
+};
+export const I32_CONST = OP.i32_const, I64_CONST = OP.i64_const;
+
+// ---------------------------------------------------------------------------
+// Emitter
+
+export interface TranslateOptions {
+  initialPages?: number;
+  maxPages?: number;
+}
+
+export interface TranslateResult {
+  wasm: Uint8Array;
+  classNames: string[]; // index = classId offset list for host objToString
+  classIdByName: Record<string, number>;
+  entryKey: string;
+  functionCount: number;
+  importCount: number;
+  heapBase: number;
+  warnings: string[];
+}
+
+export interface BlockInfo { start: number; instrs: Instruction[]; endIns: Instruction }
+
+export function basicBlocks(method: ClassMethod): { blocks: BlockInfo[]; blockIndexOfOffset: Map<number, number>; offsetToBlock: Map<number, number> } {
+  const leaders = new Set<number>([0]);
+  const byOffset = new Map(method.instructions.map((i) => [i.offset, i]));
+  const terminators = new Set(["ifeq", "ifne", "iflt", "ifge", "ifgt", "ifle", "if_icmpeq", "if_icmpne", "if_icmplt", "if_icmpge", "if_icmpgt", "if_icmple", "if_acmpeq", "if_acmpne", "goto", "goto_w", "tableswitch", "lookupswitch", "ireturn", "lreturn", "freturn", "dreturn", "areturn", "return", "athrow", "ifnull", "ifnonnull", "jsr", "jsr_w"]);
+  for (const ins of method.instructions) {
+    const t = branchTarget(ins);
+    if (t !== null) leaders.add(t);
+    if (ins.name === "tableswitch" || ins.name === "lookupswitch") for (const s of switchTargets(ins)) leaders.add(s);
+    if (terminators.has(ins.name)) leaders.add(ins.offset + ins.length);
+  }
+  const sorted = [...leaders].filter((o) => byOffset.has(o)).sort((a, b) => a - b);
+  const blocks: BlockInfo[] = [];
+  const blockIndexOfOffset = new Map<number, number>();
+  const offsetToBlock = new Map<number, number>();
+  sorted.forEach((start, idx) => {
+    const instrs: Instruction[] = [];
+    let cur: Instruction | undefined = byOffset.get(start);
+    let guard = 0;
+    while (cur && guard++ < 100000) {
+      instrs.push(cur);
+      offsetToBlock.set(cur.offset, idx);
+      if (terminators.has(cur.name)) break;
+      // stop if next is a leader (handled by next block)
+      const nextOff = cur.offset + cur.length;
+      if (leaders.has(nextOff)) break;
+      cur = byOffset.get(nextOff);
+    }
+    blocks.push({ start, instrs, endIns: instrs[instrs.length - 1] });
+    blockIndexOfOffset.set(start, idx);
+  });
+  return { blocks, blockIndexOfOffset, offsetToBlock };
+}
+
+export class Emitter {
+  code: number[] = [];
+  constructor(
+    private ctx: TranslatorContext,
+    private coverage: CoverageResult,
+    private funcIndexOf: Map<string, number>,
+    private typeIndexOf: Map<string, number>,
+    private stringPtrOf: Map<string, number>,
+    private emptyBufPtr: number,
+    private staticAddrOf: (owner: string, name: string, desc: string) => { addr: number; declaring: string } | null,
+  ) {}
+  b(...xs: number[]) { for (const x of xs) this.code.push(x & 0xff); }
+  raw(xs: number[]) { this.code.push(...xs); }
+
+  // locals layout (helper locals after params)
+  L_fp = -1; L_pc = -1; L_tmp = -1; L_tmp2 = -1; L_tmp3 = -1; L_ptr = -1; L_ptr2 = -1; L_cls = -1; L_ret = -1; L_tmpI32 = -1;
+
+  i32c(v: number) { this.b(I32_CONST); this.raw(sleb(v)); }
+  i64c(v: number | bigint) { this.b(I64_CONST); this.raw(sleb(typeof v === "bigint" ? v : BigInt(v))); }
+  f32c(v: number) { this.b(OP.f32_const); const buf = new Uint8Array(4); new DataView(buf.buffer).setFloat32(0, v, true); this.raw([...buf]); }
+  f64c(v: number) { this.b(OP.f64_const); const buf = new Uint8Array(8); new DataView(buf.buffer).setFloat64(0, v, true); this.raw([...buf]); }
+  localGet(i: number) { this.b(OP.local_get); this.raw(uleb(i)); }
+  localSet(i: number) { this.b(OP.local_set); this.raw(uleb(i)); }
+  localTee(i: number) { this.b(OP.local_tee); this.raw(uleb(i)); }
+
+  /** address of spill slot (leaves i32 addr on stack) */
+  slotAddr(slot: number) { this.localGet(this.L_fp); this.i32c(slot * 8); this.b(OP.i32_add); }
+  /** store top-of-wasm-stack i64 into slot: expects addr already? Use: slotAddr then value then store */
+  storeSlot(slot: number) { /* value already on stack: need addr beneath — handled by callers via storeFromSlot patterns */ void slot; }
+  pushSlotValue(slot: number) { // value expr currently must be emitted by caller between addr and store; this helper does addr+load
+    this.slotAddr(slot); this.b(OP.i64_load); this.raw(uleb(3)); this.raw(uleb(0));
+  }
+  loadSlotI64(slot: number) { this.slotAddr(slot); this.b(OP.i64_load); this.raw(uleb(3)); this.raw(uleb(0)); }
+  loadSlotI32(slot: number) { this.loadSlotI64(slot); this.b(OP.i32_wrap_i64); }
+  loadSlotF32(slot: number) { this.loadSlotI64(slot); this.b(OP.f64_reinterpret_i64); this.b(OP.f32_demote_f64); }
+  loadSlotF64(slot: number) { this.loadSlotI64(slot); this.b(OP.f64_reinterpret_i64); }
+  /** store i64 value (already on stack) into slot: sequence: slotAddr; <value pre-emitted?> — caller must emit addr FIRST.
+      Pattern used everywhere: slotAddr(slot); <emit i64 value expr>; i64.store */
+  storeHere() { this.b(OP.i64_store); this.raw(uleb(3)); this.raw(uleb(0)); }
+  extendStore(slot: number) { this.slotAddr(slot); this.b(OP.i64_extend_i32_s); this.storeHere(); }
+
+  /** trap if top i32 == 0: consumes value via tee into L_tmpI32 */
+  trapIfZero() {
+    this.b(OP.block, 0x40);
+    this.localGet(this.L_tmpI32); this.b(OP.i32_eqz); this.b(OP.br_if, 0); this.b(OP.unreachable);
+    this.b(OP.end);
+  }
+  trapIfNotZero() {
+    this.b(OP.block, 0x40);
+    this.localGet(this.L_tmpI32); this.b(OP.i32_eqz); this.b(OP.if_, 0x40); this.b(OP.end); this.b(OP.else_); this.b(OP.unreachable); this.b(OP.end);
+    // Simpler equivalent is used inline where needed; this helper unused in favor of explicit sequences.
+  }
+
+  emitCallImport(name: string) { this.b(OP.call); this.raw(uleb(hostImportIndex(name))); }
+}
+
+export function wasmFuncType(md: MethodDescriptor, isStatic: boolean, isClinit = false): { params: string[]; results: string[] } {
+  void isClinit;
+  const params: string[] = [];
+  if (!isStatic) params.push("i32");
+  for (const p of md.params) params.push(wasmTypeOf(p));
+  const results = md.returns.kind === "void" ? [] : [wasmTypeOf(md.returns)];
+  return { params, results };
+}
+
+export function typeKey(params: string[], results: string[]) { return `${params.join(",")}->${results.join(",")}`; }
+
+// main translation entry
+export function translateToWasm(
+  ctx: TranslatorContext,
+  coverage: CoverageResult,
+  entryClass: string,
+  entryName = "main",
+  entryDesc = "([Ljava/lang/String;)V",
+  options: TranslateOptions = {}
+): TranslateResult {
+  if (!coverage.ok) throw new Error("Translation blocked by coverage errors: " + coverage.reasons.slice(0, 3).map((r) => `${r.where}: ${r.reason}`).join("; "));
+  finalizeClassIds(ctx);
+
+  const classNamesById = new Map<number, string>();
+  for (const [name, id] of ctx.classIds) classNamesById.set(id, name);
+
+  // -- string interning -----------------------------------------------------
+  const encoder = new TextEncoder();
+  const stringPtrOf = new Map<string, number>();
+  let strCursor = STRINGS_BASE;
+  const intern = (s: string): number => {
+    let p = stringPtrOf.get(s);
+    if (p !== undefined) return p;
+    const bytes = encoder.encode(s);
+    const objSize = alignUp(12 + 4 + bytes.length, 8);
+    p = strCursor;
+    stringPtrOf.set(s, p);
+    strCursor += objSize;
+    return p;
+  };
+  intern("");
+  intern("null");
+  for (const s of coverage.stringConstants) intern(s);
+  // ConstantValue strings in reachable classes
+  for (const cname of coverage.reachableClasses) {
+    const cf = ctx.classes.get(cname);
+    if (!cf) continue;
+    for (const f of cf.fields) if (typeof f.constantValue === "string") intern(f.constantValue);
+  }
+  const emptyBufPtr = (stringPtrOf.get("") ?? STRINGS_BASE) + 8;
+
+  // -- static area ----------------------------------------------------------
+  const sortedClasses = [...ctx.classes.keys()].sort();
+  let staticCursor = alignUp(strCursor, 8);
+  const staticBaseOf = new Map<string, number>();
+  for (const cname of sortedClasses) {
+    staticBaseOf.set(cname, staticCursor);
+    staticCursor += getLayout(ctx, cname).staticSize;
+  }
+  const stackBase = alignUp(staticCursor, 4096);
+  const heapBase = alignUp(stackBase + 1024 * 1024, 65536);
+
+  const staticAddrOf = (owner: string, name: string, desc: string) => {
+    const holder = findField(ctx, owner, name, desc, true);
+    if (!holder) return null;
+    const base = staticBaseOf.get(holder.declaring);
+    if (base === undefined) return null;
+    return { addr: base + holder.field.offset, declaring: holder.declaring };
+  };
+
+  // -- function table assignment --------------------------------------------
+  const methodEntries = [...coverage.reachable.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+  const funcIndexOf = new Map<string, number>();
+  const importBase = HOST_IMPORTS.length;
+  methodEntries.forEach((e, i) => funcIndexOf.set(e.key, importBase + i));
+  const tableIndexOf = new Map<string, number>();
+  methodEntries.forEach((e, i) => tableIndexOf.set(e.key, i));
+  const runFuncIdx = importBase + methodEntries.length;
+  const totalFuncs = methodEntries.length + 1;
+
+  // types
+  const typeIndexOf = new Map<string, number>();
+  const typeList: { params: string[]; results: string[] }[] = [];
+  const internType = (params: string[], results: string[]) => {
+    const k = typeKey(params, results);
+    let idx = typeIndexOf.get(k);
+    if (idx === undefined) { idx = typeList.length; typeIndexOf.set(k, idx); typeList.push({ params, results }); }
+    return idx;
+  };
+  for (const h of HOST_IMPORTS) internType(h.params, h.results);
+  for (const e of methodEntries) {
+    const md = parseMethodDescriptor(e.method.descriptor);
+    const isStatic = e.method.name === "<clinit>" ? true : (e.method.access & ACC_STATIC) !== 0;
+    const ft = wasmFuncType(md, isStatic, e.method.name === "<clinit>");
+    internType(ft.params, ft.results);
+  }
+  internType([], []); // run
+
+  const initialPages = options.initialPages ?? Math.max(2, Math.ceil(heapBase / 65536) + 4);
+  const maxPages = options.maxPages ?? 1024;
+
+  const emitter = new Emitter(ctx, coverage, funcIndexOf, typeIndexOf, stringPtrOf, emptyBufPtr, staticAddrOf);
+  const funcBodies: number[][] = [];
+  // (function bodies emitted after helpers defined below via emitModule closure)
+  const built = buildModule({
+    ctx, coverage, emitter, funcIndexOf, tableIndexOf, typeIndexOf, internType, typeList,
+    methodEntries, runFuncIdx, totalFuncs, importBase, entryClass, entryName, entryDesc,
+    stringPtrOf, emptyBufPtr, staticAddrOf, staticBaseOf, heapBase, stackBase, initialPages, maxPages,
+    classNamesById,
+  });
+  funcBodies.push(...built.bodies);
+
+  const wasm = new Uint8Array(built.bytes);
+  // validate eagerly
+  try { new WebAssembly.Module(wasm); } catch (err) {
+    throw new Error(`Generated module failed validation: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const classNames: string[] = [];
+  const maxId = Math.max(...[...classNamesById.keys()], 0);
+  for (let i = 0; i <= maxId; i++) classNames[i] = classNamesById.get(i) ?? "";
+  return {
+    wasm,
+    classNames,
+    classIdByName: Object.fromEntries(ctx.classIds),
+    entryKey: coverage.entryKey,
+    functionCount: totalFuncs,
+    importCount: HOST_IMPORTS.length,
+    heapBase,
+    warnings: [...built.warnings],
+  };
+}
+
+export interface BuildArgs {
+  ctx: TranslatorContext;
+  coverage: CoverageResult;
+  emitter: Emitter;
+  funcIndexOf: Map<string, number>;
+  tableIndexOf: Map<string, number>;
+  typeIndexOf: Map<string, number>;
+  internType: (p: string[], r: string[]) => number;
+  typeList: { params: string[]; results: string[] }[];
+  methodEntries: MethodEntry[];
+  runFuncIdx: number;
+  totalFuncs: number;
+  importBase: number;
+  entryClass: string; entryName: string; entryDesc: string;
+  stringPtrOf: Map<string, number>;
+  emptyBufPtr: number;
+  staticAddrOf: (o: string, n: string, d: string) => { addr: number; declaring: string } | null;
+  staticBaseOf: Map<string, number>;
+  heapBase: number;
+  stackBase: number;
+  initialPages: number; maxPages: number;
+  classNamesById: Map<number, string>;
+}
+
+function buildModule(args: BuildArgs): { bytes: number[]; bodies: number[][]; warnings: string[] } {
+  const { ctx, coverage, emitter, funcIndexOf, typeIndexOf, internType, methodEntries, runFuncIdx, importBase } = args;
+  const warnings: string[] = [...coverage.warnings];
+  const usedImports = coverage.usedImports;
+  // ensure imports used by dispatch groups etc. — emitter records more; we include all HOST_IMPORTS to keep indices stable.
+  void usedImports;
+
+  const bytes: number[] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+
+  // Type section
+  bytes.push(...section(1, vec(args.typeList.map((t) => funcTypeBytes(t.params, t.results)))));
+
+  // Import section (env.*)
+  {
+    const items = HOST_IMPORTS.map((h) => {
+      const nameBytes = [...new TextEncoder().encode(h.name)];
+      const modBytes = [...new TextEncoder().encode("env")];
+      return [
+        ...uleb(modBytes.length), ...modBytes,
+        ...uleb(nameBytes.length), ...nameBytes,
+        0x00, ...uleb(typeIndexOf.get(typeKey(h.params, h.results))!),
+      ];
+    });
+    bytes.push(...section(2, vec(items)));
+  }
+
+  // Function section
+  {
+    const typeIdxs = methodEntries.map((e) => {
+      const md = parseMethodDescriptor(e.method.descriptor);
+      const isStatic = e.method.name === "<clinit>" ? true : (e.method.access & ACC_STATIC) !== 0;
+      const ft = wasmFuncType(md, isStatic);
+      return typeIndexOf.get(typeKey(ft.params, ft.results))!;
+    });
+    typeIdxs.push(typeIndexOf.get(typeKey([], []))!); // run
+    bytes.push(...section(3, vec(typeIdxs.map((i) => uleb(i)))));
+  }
+
+  // Table section
+  bytes.push(...section(4, vec([[0x70, 0x00, ...uleb(args.totalFuncs)]])));
+
+  // Memory section
+  bytes.push(...section(5, vec([[0x01, ...uleb(args.initialPages), ...uleb(args.maxPages)]])));
+
+  // Export section
+  {
+    const exp = (name: string, kind: number, idx: number) => {
+      const nb = [...new TextEncoder().encode(name)];
+      return [...uleb(nb.length), ...nb, kind, ...uleb(idx)];
+    };
+    bytes.push(...section(7, vec([
+      exp("memory", 0x02, 0),
+      exp("run", 0x00, runFuncIdx),
+      exp("main", 0x00, runFuncIdx),
+    ])));
+  }
+
+  // Element section
+  {
+    const elems = uleb(args.totalFuncs).length ? funcIndexOf.size + 1 : 0;
+    void elems;
+    const indices: number[] = [];
+    for (let i = 0; i < args.totalFuncs; i++) indices.push(args.importBase + i);
+    const seg = [0x00, 0x41, 0x00, 0x0b, ...uleb(indices.length), ...indices.flatMap((i) => uleb(i))];
+    bytes.push(...section(9, vec([seg])));
+  }
+
+  // Code section (bodies emitted by emitFunction below)
+  const bodies: number[][] = [];
+  for (const e of methodEntries) {
+    const body = emitFunction(args, e);
+    bodies.push(body);
+  }
+  bodies.push(emitRunFunction(args));
+  {
+    const items = bodies.map((b) => [...uleb(b.length), ...b]);
+    bytes.push(...section(10, vec(items)));
+  }
+
+  // Data section: dummy stream objects, strings, statics
+  {
+    const segments: number[][] = [];
+    // bytes 0..32: zeroed stack/heap cells (overwritten below) + stream object headers at 8/16/24
+    const img = new Uint8Array(32);
+    const iv = new DataView(img.buffer);
+    iv.setInt32(8, CLASS_IDS.PRINT_STREAM, true);
+    iv.setInt32(16, CLASS_IDS.PRINT_STREAM, true);
+    iv.setInt32(24, CLASS_IDS.PRINT_STREAM_IN, true);
+    segments.push([0x00, 0x41, 0x00, 0x0b, ...uleb(img.length), ...img]);
+
+    const enc = new TextEncoder();
+    for (const [s, ptr] of args.stringPtrOf) {
+      const bufBytes = enc.encode(s);
+      const bufLen = 4 + bufBytes.length;
+      const bufSize = alignUp(bufLen, 4);
+      const objSize = alignUp(12 + bufSize, 8);
+      const img2 = new Uint8Array(objSize);
+      const dv2 = new DataView(img2.buffer);
+      dv2.setInt32(0, CLASS_IDS.STRING, true);
+      dv2.setInt32(4, ptr + 8, true);
+      dv2.setInt32(8, bufBytes.length, true);
+      img2.set(bufBytes, 12);
+      segments.push([0x00, 0x41, ...sleb(ptr), 0x0b, ...uleb(img2.length), ...img2]);
+    }
+    // statics with ConstantValue initializers
+    for (const cname of coverage.reachableClasses) {
+      const cf = ctx.classes.get(cname);
+      const base = args.staticBaseOf.get(cname);
+      if (!cf || base === undefined) continue;
+      const layout = getLayout(ctx, cname);
+      for (const f of cf.fields) {
+        if ((f.access & ACC_STATIC) === 0 || f.constantValue === null) continue;
+        const fl = layout.statics.get(`${f.name}:${f.descriptor}`);
+        if (!fl) continue;
+        const addr = base + fl.offset;
+        const t = fl.type;
+        let data: number[] = [];
+        const dv3 = new DataView(new ArrayBuffer(8));
+        if (t.kind === "long" && typeof f.constantValue === "bigint") { dv3.setBigInt64(0, f.constantValue, true); data = [...new Uint8Array(dv3.buffer)]; }
+        else if (t.kind === "double" && typeof f.constantValue === "number") { dv3.setFloat64(0, f.constantValue, true); data = [...new Uint8Array(dv3.buffer)]; }
+        else if (t.kind === "float" && typeof f.constantValue === "number") { dv3.setFloat32(0, f.constantValue, true); data = [...new Uint8Array(dv3.buffer).subarray(0, 4)]; }
+        else if (t.kind === "ref" && typeof f.constantValue === "string") {
+          const p = args.stringPtrOf.get(f.constantValue);
+          if (p === undefined) continue;
+          dv3.setInt32(0, p, true); data = [...new Uint8Array(dv3.buffer).subarray(0, 4)];
+          // note: layout above puts strings base 1024; ptr stored absolute ✓
+        } else if (typeof f.constantValue === "number") { dv3.setInt32(0, f.constantValue | 0, true); data = [...new Uint8Array(dv3.buffer).subarray(0, 4)]; }
+        else if (typeof f.constantValue === "bigint") { dv3.setBigInt64(0, f.constantValue, true); data = [...new Uint8Array(dv3.buffer)]; }
+        if (data.length) segments.push([0x00, 0x41, ...sleb(addr), 0x0b, ...uleb(data.length), ...data]);
+      }
+    }
+    // initial stack pointer cell (addr 0) = stackBase
+    const spImg = new Uint8Array(4);
+    new DataView(spImg.buffer).setInt32(0, args.stackBase, true);
+    segments.push([0x00, 0x41, 0x00, 0x0b, ...uleb(4), ...spImg]);
+    // heap pointer cell initial value: data segment at 4
+    const heapImg = new Uint8Array(4);
+    new DataView(heapImg.buffer).setInt32(0, args.heapBase, true);
+    segments.push([0x00, 0x41, 0x04, 0x0b, ...uleb(4), ...heapImg]);
+    bytes.push(...section(11, vec(segments)));
+  }
+
+  void emitter; void internType; void importBase;
+  return { bytes, bodies, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// Function emission (the meat)
+
+function emitRunFunction(args: BuildArgs): number[] {
+  const { emitter: em, ctx, coverage, funcIndexOf } = args;
+  em.code = [];
+  // locals: none needed beyond params (none)
+  const code: number[] = [];
+  const w = (xs: number[]) => code.push(...xs);
+  // call clinits in hierarchy order (superclass depth asc, then name)
+  const clinitClasses = [...coverage.reachableClasses]
+    .filter((c) => ctx.classes.get(c)?.methods.some((m) => m.name === "<clinit>"))
+    .sort((a, b) => (superChain(ctx, a).length - superChain(ctx, b).length) || (a < b ? -1 : 1));
+  for (const cname of clinitClasses) {
+    const k = methodKey(cname, "<clinit>", "()V");
+    const idx = funcIndexOf.get(k);
+    if (idx !== undefined) w([OP.call, ...uleb(idx)]);
+  }
+  // emptyStringArray + call main
+  w([OP.call, ...uleb(hostImportIndex("emptyStringArray"))]);
+  const entryIdx = funcIndexOf.get(coverage.entryKey);
+  if (entryIdx === undefined) throw new Error("Entry function missing");
+  w([OP.call, ...uleb(entryIdx)]);
+  w([OP.end]);
+  const body = [...uleb(0), ...code]; // 0 local decls
+  return body;
+}
+
