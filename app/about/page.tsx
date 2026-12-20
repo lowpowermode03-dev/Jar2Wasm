@@ -42,6 +42,15 @@ export default function AboutPage() {
         expected outputs were cross-checked against a real JVM before being encoded as expectations.
       </p>
 
+      <h2>Backends &amp; verification</h2>
+      <p>
+        Five backends are registered and assessed for every package: the native bytecode translator (strategy B), the
+        existing-WASM packager (C), the report/migration backend (D), TeaVM, and JVM-in-WebAssembly. The last two are
+        shown honestly as unavailable in this browser build — both need a JVM to run, and pretending otherwise would be
+        fake. Every produced artifact then goes through a verification center that re-opens the ZIP and validates its
+        contents before success is declared; stage timings and toolchain versions are recorded for reproducibility.
+      </p>
+
       <h2>Principles</h2>
       <ul>
         <li><strong>Real work only.</strong> Progress bars move when computation finishes; logs are findings, not theater.</li>

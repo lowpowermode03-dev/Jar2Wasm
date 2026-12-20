@@ -1024,3 +1024,181 @@ write("invalid.jar", strToU8("this is not a zip archive at all"));
   });
   write("collections.jar", jar({ "CollectionsDemo.class": cls }, "CollectionsDemo"));
 }
+
+// ---- 13. maven-project.zip (Maven source project; detection demo) --------------
+{
+  const pom = `<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>3.2.0</version>
+  </parent>
+  <groupId>com.example</groupId>
+  <artifactId>demo-app</artifactId>
+  <version>1.2.0</version>
+  <packaging>jar</packaging>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>com.google.code.gson</groupId>
+      <artifactId>gson</artifactId>
+      <version>2.10.1</version>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>2.0.9</version>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.10.0</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>
+`;
+  const appJava = `package com.example;
+
+public class App {
+    public static void main(String[] args) {
+        System.out.println("demo");
+    }
+}
+`;
+  const stringsJava = `package com.example.util;
+
+public final class Strings {
+    private Strings() {}
+    public static String shout(String s) { return s.toUpperCase(); }
+}
+`;
+  const testJava = `package com.example;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class AppTest {
+    @Test void testShout() { assertEquals("DEMO", com.example.util.Strings.shout("demo")); }
+}
+`;
+  write("maven-project.zip", zipSync({
+    "pom.xml": strToU8(pom),
+    "src/main/java/com/example/App.java": strToU8(appJava),
+    "src/main/java/com/example/util/Strings.java": strToU8(stringsJava),
+    "src/main/resources/app.properties": strToU8("app.name=demo\napp.port=8080\n"),
+    "src/test/java/com/example/AppTest.java": strToU8(testJava),
+    "README.md": strToU8("# demo-app\n\nMaven sample project (sources only — compile with Maven, then convert the JAR).\n"),
+  }));
+}
+
+// ---- 14. gradle-project.zip (Gradle multi-module source project) ----------------
+{
+  const settings = `rootProject.name = 'shop'
+
+include ':core', ':app'
+`;
+  const rootBuild = `plugins {
+    id 'java'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+dependencies {
+    implementation 'com.google.code.gson:gson:2.10.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.0'
+}
+`;
+  const coreJava = `package com.example.core;
+
+public final class Core {
+    private Core() {}
+    public static int twice(int x) { return x * 2; }
+}
+`;
+  const mainJava = `package com.example.app;
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(com.example.core.Core.twice(21));
+    }
+}
+`;
+  write("gradle-project.zip", zipSync({
+    "settings.gradle": strToU8(settings),
+    "build.gradle": strToU8(rootBuild),
+    "gradle.properties": strToU8("org.gradle.jvmargs=-Xmx1g\n"),
+    "core/src/main/java/com/example/core/Core.java": strToU8(coreJava),
+    "app/src/main/java/com/example/app/Main.java": strToU8(mainJava),
+    "app/src/main/resources/logback.xml": strToU8("<configuration/>\n"),
+  }));
+}
+
+// ---- 15. nested.jar (JAR-in-JAR-in-JAR; recursive inspection demo) ---------------
+{
+  const tinyMain = (className, line) => {
+    const cp = new CP();
+    const a = new Asm(cp); const o = opsFor(cp, a);
+    o.getstaticOut(); o.ldcString(line); o.printlnString();
+    a.op(0xb1);
+    const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 2, maxLocals: 1 };
+    return buildClass({ cp, name: className, methods: [main, defaultCtor(cp, className)] });
+  };
+  const deepJar = jar({ "DeepMain.class": tinyMain("DeepMain", "deep") }, "DeepMain");
+  const innerJar = jar({
+    "InnerMain.class": tinyMain("InnerMain", "inner"),
+    "lib/deep.jar": deepJar,
+  }, "InnerMain");
+  const utilJar = jar({ "Util.class": tinyMain("Util", "util") }, null);
+  write("nested.jar", jar({
+    "OuterMain.class": tinyMain("OuterMain", "outer"),
+    "lib/inner.jar": innerJar,
+    "lib/util.jar": utilJar,
+  }, "OuterMain"));
+}
+
+// ---- 16. apis.jar (uses java.time-adjacent/regex/serialization APIs; strategy D) --
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  o.getstaticOut(); o.ldcString("apis demo"); o.printlnString();
+  // System.out.println(new java.util.Date())
+  o.getstaticOut();
+  o.newObj("java/util/Date"); a.op(0x59);
+  o.invokeSpecial("java/util/Date", "<init>", "()V");
+  o.invokeVirtual("java/util/Date", "toString", "()Ljava/lang/String;");
+  o.printlnString();
+  // System.out.println(java.util.regex.Pattern.compile("a+").matcher("aaa").find())
+  o.getstaticOut(); o.ldcString("a+");
+  o.invokeStatic("java/util/regex/Pattern", "compile", "(Ljava/lang/String;)Ljava/util/regex/Pattern;");
+  o.ldcString("aaa");
+  o.invokeVirtual("java/util/regex/Pattern", "matcher", "(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;");
+  o.invokeVirtual("java/util/regex/Matcher", "find", "()Z");
+  o.invokeVirtual("java/io/PrintStream", "println", "(Z)V");
+  // ObjectOutputStream oos = new ObjectOutputStream(new ByteArrayOutputStream()); oos.writeObject("x"); oos.close();
+  o.newObj("java/io/ByteArrayOutputStream"); a.op(0x59);
+  o.invokeSpecial("java/io/ByteArrayOutputStream", "<init>", "()V");
+  a.op(0x4c); // astore_1
+  o.newObj("java/io/ObjectOutputStream"); a.op(0x59);
+  a.op(0x2b); // aload_1
+  o.invokeSpecial("java/io/ObjectOutputStream", "<init>", "(Ljava/io/OutputStream;)V");
+  a.op(0x4d); // astore_2
+  a.op(0x2c); o.ldcString("x"); // aload_2 ldc "x"
+  o.invokeVirtual("java/io/ObjectOutputStream", "writeObject", "(Ljava/lang/Object;)V");
+  a.op(0x2c);
+  o.invokeVirtual("java/io/ObjectOutputStream", "close", "()V");
+  o.getstaticOut(); o.ldcString("done"); o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 4, maxLocals: 3 };
+  const cls = buildClass({ cp, name: "ApiDemo", methods: [main, defaultCtor(cp, "ApiDemo")] });
+  write("apis.jar", jar({ "ApiDemo.class": cls }, "ApiDemo"));
+}

@@ -11,6 +11,10 @@ export interface HistoryEntry {
   status: "success" | "failed";
   durationMs: number;
   detail: string; // short outcome summary (entry point, error, ...)
+  /** Backend that produced the result (see lib/backends.ts), when known. */
+  backend?: string;
+  /** Verification-center summary (e.g. "6 passed, 0 failed, 1 warning(s) of 7 checks"). */
+  verification?: string;
 }
 
 const HISTORY_KEY = "jar2wasm.history.v1";
@@ -110,6 +114,12 @@ export async function listProjects(): Promise<Omit<StoredProject, "zip">[]> {
 
 export async function getProjectZip(id: string): Promise<StoredProject | undefined> {
   return tx<StoredProject | undefined>("readonly", (s) => s.get(id) as IDBRequest<StoredProject | undefined>);
+}
+
+export async function renameProject(id: string, name: string): Promise<void> {
+  const p = await getProjectZip(id);
+  if (!p) throw new Error("Project not found (was it deleted?)");
+  await saveProject({ ...p, name });
 }
 
 export async function deleteProject(id: string): Promise<void> {

@@ -25,7 +25,9 @@ import { inspectWasmModule } from "./wasminfo";
 import {
   buildOutputProject, zipOutputProject, type Strategy, type OutputProject,
 } from "./output";
-import { formatBytes } from "./zipinspect";
+import { formatBytes, DEFAULT_LIMITS, type SecurityLimits } from "./zipinspect";
+import { verifyConversion, verificationSummary, verificationOk, type VerificationCheck } from "./verify";
+import { backendById, backendForStrategy, buildInfo, type BackendId } from "./backends";
 
 export const STAGE_NAMES = [
   "Validate upload",
@@ -58,6 +60,14 @@ export interface Recommendation {
 export interface ConversionResult {
   report: PackageReport;
   strategy: Strategy;
+  /** Backend that executed the conversion (see lib/backends.ts). */
+  backend: BackendId;
+  /** Toolchain versions recorded for reproducibility. */
+  toolVersions: { jar2wasm: string; translator: string; teavm: string };
+  /** Per-stage wall-clock durations (ms), indexed like STAGE_NAMES. */
+  stageDurationsMs: number[];
+  /** Verification-center checks run against the produced artifact. */
+  verification: VerificationCheck[];
   recommendation: Recommendation;
   coverage: CoverageResult | null;
   translated: TranslateResult | null;
@@ -161,11 +171,18 @@ export interface AnalyzeUiResult {
   securityFindings: SecurityFinding[];
 }
 
+/** Cooperative cancellation token checked between pipeline stages. */
+export interface CancellationToken { cancelled: boolean }
+
 /** Fast analysis used by the UI's analysis screen (no translation). */
-export async function analyzeForUi(fileName: string, bytes: Uint8Array): Promise<AnalyzeUiResult> {
+export async function analyzeForUi(
+  fileName: string,
+  bytes: Uint8Array,
+  opts: { limits?: SecurityLimits } = {}
+): Promise<AnalyzeUiResult> {
   const zipInfo = parseCentralDirectory(bytes);
-  const securityFindings = checkArchiveSecurity(zipInfo);
-  const report = await analyzePackage(fileName, bytes);
+  const securityFindings = checkArchiveSecurity(zipInfo, opts.limits ?? DEFAULT_LIMITS);
+  const report = await analyzePackage(fileName, bytes, { limits: opts.limits });
   const ctx = report.classCount > 0 ? buildContext(report.classes) : null;
   const recommendation = recommendStrategy(report, ctx ?? undefined);
   const blockers = report.apiFindings.filter((f) => f.severity === "blocker").length;
@@ -177,6 +194,13 @@ export interface RunConversionOptions {
   fileName: string;
   bytes: Uint8Array;
   strategy?: Strategy; // user override; default = recommendation
+  /** Backend selection (takes precedence over strategy when set). Unavailable
+   *  backends (teavm, jvm-wasm) fail honestly at the selection stage. */
+  backend?: BackendId;
+  /** Archive security limits overriding DEFAULT_LIMITS. */
+  limits?: SecurityLimits;
+  /** Cooperative cancellation: checked between stages. */
+  signal?: CancellationToken;
   entryClass?: string;
   initialPages?: number;
   maxPages?: number;
@@ -190,17 +214,23 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
     if (e.type === "log") logs.push(e.message);
     opts.onEvent(e);
   };
+  const stageDurationsMs: number[] = STAGE_NAMES.map(() => 0);
   const stage = async <T>(idx: number, fn: () => Promise<T> | T): Promise<T> => {
+    if (opts.signal?.cancelled) throw new ConversionError(idx, "Conversion cancelled by user.");
     emit({ type: "stage-start", stage: idx });
+    const t0 = Date.now();
     try {
       const r = await fn();
+      stageDurationsMs[idx] = Date.now() - t0;
       emit({ type: "stage-done", stage: idx });
       return r;
     } catch (err) {
+      stageDurationsMs[idx] = Date.now() - t0;
       if (err instanceof ConversionError) throw err;
       throw new ConversionError(idx, err instanceof Error ? err.message : String(err));
     }
   };
+  const limits = opts.limits ?? DEFAULT_LIMITS;
 
   // 1 — Validate upload -------------------------------------------------------
   if (opts.bytes.length === 0) throw new ConversionError(0, "Uploaded file is empty.");
@@ -214,7 +244,7 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
   // 2 — Security scan ----------------------------------------------------------
   const securityErrors = await stage(1, () => {
     const zipInfo = parseCentralDirectory(opts.bytes);
-    const findings = checkArchiveSecurity(zipInfo);
+    const findings = checkArchiveSecurity(zipInfo, limits);
     const errors = findings.filter((f) => f.severity === "error");
     logAll(emit, [
       `Central directory parsed: ${zipInfo.entries.length} entries, ${formatBytes(zipInfo.totalUncompressed)} uncompressed.`,
@@ -229,7 +259,7 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
 
   // 3 — Package detection -------------------------------------------------------
   const report = await stage(2, async () => {
-    const r = await analyzePackage(opts.fileName, opts.bytes);
+    const r = await analyzePackage(opts.fileName, opts.bytes, { limits });
     logAll(emit, [
       `Package kind: ${r.kind}.`,
       ...(r.mainClass ? [`Entry point: ${r.mainClass} (from ${r.mainClassSource ?? "detection"}).`] : ["No Main-Class manifest entry or static main() detected."]),
@@ -282,7 +312,17 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
     logAll(emit, rec.reasons.map((r) => `Strategy: ${r}`));
     return rec;
   });
-  const strategy: Strategy = opts.strategy ?? recommendation.strategy;
+  let strategy: Strategy = opts.strategy ?? recommendation.strategy;
+  let backendId: BackendId = backendForStrategy(strategy).id;
+  if (opts.backend) {
+    const b = backendById(opts.backend);
+    if (!b.available || !b.strategy) {
+      throw new ConversionError(6, `Backend "${b.name}" is not available in this browser build. ${b.unavailableReason ?? ""}`);
+    }
+    backendId = b.id;
+    strategy = b.strategy;
+    emit({ type: "log", message: `Backend selected by user: ${b.name} (strategy ${strategy}).` });
+  }
   if (opts.strategy && opts.strategy !== recommendation.strategy) {
     emit({ type: "log", message: `User override: forcing strategy ${strategy} (recommendation was ${recommendation.strategy}).` });
   }
@@ -351,6 +391,8 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
       translated: translated ?? undefined,
       wasmBytes: wasmBytesForOutput,
       complexity: { level: complexity.level, reasons: complexity.reasons },
+      backend: backendId,
+      toolVersions: buildInfo(),
       generatedAt: new Date().toISOString(),
       memoryPages: opts.initialPages ? { initial: opts.initialPages, max: opts.maxPages ?? 1024 } : undefined,
     });
@@ -366,6 +408,7 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
   });
 
   // 12 — Verification ------------------------------------------------------------------------------
+  let verification: VerificationCheck[] = [];
   await stage(11, () => {
     const files = unzipSync(zipBytes);
     const reportJson = files["diagnostics/compatibility-report.json"];
@@ -379,6 +422,21 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
     } else {
       emit({ type: "log", message: "Verification: migration-plan project re-opened and confirmed to contain no executable WASM." });
     }
+    // Verification center: independent re-checks against the shipped artifact.
+    verification = verifyConversion({
+      strategy, report, zipBytes,
+      translatedWasm: translated?.wasm ?? null,
+      translatedEntryKey: translated?.entryKey ?? entryClass ?? null,
+    });
+    for (const c of verification) {
+      if (c.status === "fail") emit({ type: "log", message: `[verify-fail] ${c.label}: ${c.detail}` });
+      else if (c.status === "warn") emit({ type: "log", message: `[verify-warn] ${c.label}: ${c.detail}` });
+    }
+    emit({ type: "log", message: `Verification center: ${verificationSummary(verification)}.` });
+    if (!verificationOk(verification)) {
+      const failed = verification.filter((c) => c.status === "fail").map((c) => c.label).join(", ");
+      throw new ConversionError(11, `Verification failed: ${failed}. The artifact was NOT declared successful.`);
+    }
   });
 
   emit({ type: "log", message: `Conversion complete in ${Date.now() - started} ms (strategy ${strategy}).` });
@@ -386,6 +444,10 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
   return {
     report,
     strategy,
+    backend: backendId,
+    toolVersions: buildInfo(),
+    stageDurationsMs,
+    verification,
     recommendation,
     coverage,
     translated,

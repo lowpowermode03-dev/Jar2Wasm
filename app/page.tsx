@@ -3,15 +3,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   analyzeForUi, runConversion, STAGE_NAMES, ConversionError,
-  type AnalyzeUiResult, type ConversionResult,
+  type AnalyzeUiResult, type ConversionResult, type CancellationToken,
 } from "@/lib/pipeline";
 import { outputSummary, type Strategy, type OutputProject } from "@/lib/output";
 import { formatBytes } from "@/lib/zipinspect";
 import { addHistory, saveProject, newProjectId } from "@/lib/store";
 import { ReportView } from "@/components/ReportView";
 import { PreviewPanel } from "@/components/PreviewPanel";
-
-const SAMPLES = ["hello.jar", "loop.jar", "shapes.jar", "concat.jar", "resources.jar", "classlib.jar", "trycatch.jar", "collections.jar", "native.jar", "wasm-app.zip", "project.zip", "invalid.jar"];
+import { Inspector } from "@/components/Inspector";
+import { ConfigPanel } from "@/components/ConfigPanel";
+import { BackendPanel } from "@/components/BackendPanel";
+import { VerificationPanel } from "@/components/VerificationPanel";
+import { ComparePanel } from "@/components/ComparePanel";
+import { SAMPLE_GROUPS } from "@/lib/samples";
+import { selectBackend, backendForStrategy, backendById, type BackendId, type BackendSelection } from "@/lib/backends";
+import { summarizeReportLike, compareSummaries } from "@/lib/compare";
+import { verificationSummary } from "@/lib/verify";
+import { defaultConfig, parseConfig, serializeConfig, type ConversionConfig } from "@/lib/config";
 
 type StageState = "pending" | "active" | "done" | "failed";
 
@@ -24,9 +32,10 @@ interface QueueItem {
   error?: string;
   analysis?: AnalyzeUiResult;
   strategyChoice: Strategy;
+  backendChoice: BackendId;
+  backendSelection: BackendSelection | null;
+  compareId: string | null;
   entryChoice: string;
-  initialPages: string;
-  maxPages: string;
   converting: boolean;
   stageStates: StageState[];
   stageFractions: number[];
@@ -121,6 +130,26 @@ export default function ConverterPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const idCounter = useRef(0);
+  const cancelRef = useRef<Map<string, CancellationToken>>(new Map());
+  const [config, setConfig] = useState<ConversionConfig>(() => defaultConfig());
+  const configRef = useRef(config);
+  configRef.current = config;
+
+  // Persist conversion settings locally (never uploaded).
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("jar2wasm.config.v1");
+      if (raw) {
+        const parsed = parseConfig(raw);
+        setConfig(parsed.config);
+      }
+    } catch { /* storage unavailable — defaults are fine */ }
+  }, []);
+
+  const updateConfig = useCallback((cfg: ConversionConfig, _errors: string[]) => {
+    setConfig(cfg);
+    try { window.localStorage.setItem("jar2wasm.config.v1", serializeConfig(cfg)); } catch { /* ignore */ }
+  }, []);
 
   const selected = useMemo(() => items.find((i) => i.id === selectedId) ?? items[items.length - 1] ?? null, [items, selectedId]);
 
@@ -130,12 +159,15 @@ export default function ConverterPage() {
 
   const analyzeItem = useCallback(async (item: QueueItem) => {
     try {
-      const analysis = await analyzeForUi(item.name, item.bytes);
+      const analysis = await analyzeForUi(item.name, item.bytes, { limits: configRef.current.limits });
+      const selection = selectBackend(analysis.report, analysis.recommendation);
       patch(item.id, (it) => ({
         ...it,
         status: "ready",
         analysis,
         strategyChoice: analysis.recommendation.strategy,
+        backendChoice: selection.primary.backend.id,
+        backendSelection: selection,
         entryChoice: analysis.report.mainClass ?? "",
       }));
     } catch (err) {
@@ -156,9 +188,10 @@ export default function ConverterPage() {
       bytes,
       status: "analyzing",
       strategyChoice: "B",
+      backendChoice: "native",
+      backendSelection: null,
+      compareId: null,
       entryChoice: "",
-      initialPages: "",
-      maxPages: "",
       converting: false,
       stageStates: freshStages(),
       stageFractions: STAGE_NAMES.map(() => 0),
@@ -207,14 +240,19 @@ export default function ConverterPage() {
       result: null,
     }));
     const startedAt = Date.now();
+    const token: CancellationToken = { cancelled: false };
+    cancelRef.current.set(item.id, token);
     try {
       const result = await runConversion({
         fileName: item.name,
         bytes: item.bytes,
         strategy: item.strategyChoice,
+        backend: item.backendChoice,
+        limits: configRef.current.limits,
+        signal: token,
         entryClass: item.entryChoice.trim() ? item.entryChoice.trim() : undefined,
-        initialPages: item.initialPages.trim() ? Number(item.initialPages) : undefined,
-        maxPages: item.maxPages.trim() ? Number(item.maxPages) : undefined,
+        initialPages: configRef.current.initialPages,
+        maxPages: configRef.current.maxPages,
         onEvent: (e) => {
           patch(item.id, (it) => {
             const stageStates = [...it.stageStates];
@@ -228,6 +266,7 @@ export default function ConverterPage() {
           });
         },
       });
+      cancelRef.current.delete(item.id);
       patch(item.id, (it) => ({ ...it, converting: false, result }));
       const base = item.name.replace(/\.(jar|zip)$/i, "");
       saveProject({
@@ -245,9 +284,12 @@ export default function ConverterPage() {
         strategy: result.strategy,
         status: "success",
         durationMs: Date.now() - startedAt,
+        backend: result.backend,
+        verification: verificationSummary(result.verification),
         detail: `Strategy ${result.strategy} · ${result.project.files.size} output files · ${formatBytes(result.zipBytes.length)}`,
       });
     } catch (err) {
+      cancelRef.current.delete(item.id);
       const stageIdx = err instanceof ConversionError ? err.stage : -1;
       const message = err instanceof Error ? err.message : String(err);
       patch(item.id, (it) => {
@@ -261,6 +303,7 @@ export default function ConverterPage() {
         strategy: item.strategyChoice,
         status: "failed",
         durationMs: Date.now() - startedAt,
+        backend: item.backendChoice,
         detail: message.slice(0, 160),
       });
     }
@@ -284,6 +327,16 @@ export default function ConverterPage() {
     if (line.startsWith("Strategy:")) return "lt-dim";
     return "";
   };
+
+  const compareOthers = items.filter((i) => i.id !== selected?.id && i.status === "ready");
+  const compareData = useMemo(() => {
+    if (!selected || selected.status !== "ready" || !selected.analysis || !selected.compareId) return null;
+    const other = items.find((i) => i.id === selected.compareId);
+    if (!other || other.status !== "ready" || !other.analysis) return null;
+    const a = summarizeReportLike(selected.analysis.report as unknown as Record<string, unknown>);
+    const b = summarizeReportLike(other.analysis.report as unknown as Record<string, unknown>);
+    return { a, b, diff: compareSummaries(a, b) };
+  }, [selected, items]);
 
   return (
     <div>
@@ -323,15 +376,22 @@ export default function ConverterPage() {
           Max 128 MB · ZIP-Slip / archive-bomb / malformed-archive checks run before anything is extracted ·
           analysis + conversion happen locally in this tab
         </div>
-        <div className="sample-row" style={{ justifyContent: "center" }}>
-          <span className="small muted">Try a sample:</span>
-          {SAMPLES.map((s) => (
-            <button key={s} type="button" className="chip" disabled={loadingSample === s} onClick={() => void loadSample(s)}>
-              {loadingSample === s ? "loading…" : s}
-            </button>
+        <div style={{ marginTop: 16 }}>
+          <div className="small muted" style={{ textAlign: "center", marginBottom: 4 }}>Sample laboratory — every fixture is generated locally and analyzed in this tab:</div>
+          {SAMPLE_GROUPS.map((g) => (
+            <div key={g.id} className="sample-row" style={{ justifyContent: "center" }}>
+              <span className="small faint" style={{ width: "100%", textAlign: "center" }}>{g.label}</span>
+              {g.samples.map((smp) => (
+                <button key={smp.name} type="button" className="chip" title={`${smp.title} — ${smp.desc} (expected strategy: ${smp.expect})`} disabled={loadingSample === smp.name} onClick={() => void loadSample(smp.name)}>
+                  {loadingSample === smp.name ? "loading…" : smp.name}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       </div>
+
+      <ConfigPanel config={config} onChange={updateConfig} />
 
       {items.length > 0 && (
         <div className="file-list">
@@ -386,6 +446,11 @@ export default function ConverterPage() {
               </div>
 
               <div className="card">
+                <h2 style={{ marginTop: 0 }}>Inspector — {selected.name}</h2>
+                <Inspector report={selected.analysis.report} />
+              </div>
+
+              <div className="card">
                 <h2 style={{ marginTop: 0 }}>Conversion strategy</h2>
                 <p className="small muted" style={{ marginTop: 0 }}>
                   Recommendation: <strong>strategy {selected.analysis.recommendation.strategy}</strong> —{" "}
@@ -405,7 +470,7 @@ export default function ConverterPage() {
                         className={`radio-card${isSel ? " sel" : ""}${c.disabled ? " disabled" : ""}`}
                         disabled={c.disabled || selected.converting}
                         aria-pressed={isSel}
-                        onClick={() => !c.disabled && patch(selected.id, (it) => ({ ...it, strategyChoice: c.id as Strategy }))}
+                        onClick={() => !c.disabled && patch(selected.id, (it) => ({ ...it, strategyChoice: c.id as Strategy, backendChoice: backendForStrategy(c.id as Strategy).id }))}
                       >
                         <span className="rt">
                           {c.title}
@@ -416,6 +481,18 @@ export default function ConverterPage() {
                     );
                   })}
                 </div>
+
+                {selected.backendSelection && (
+                  <BackendPanel
+                    selection={selected.backendSelection}
+                    value={selected.backendChoice}
+                    disabled={selected.converting}
+                    onChange={(id) => patch(selected.id, (it) => {
+                      const b = backendById(id);
+                      return { ...it, backendChoice: id, strategyChoice: b.strategy ?? it.strategyChoice };
+                    })}
+                  />
+                )}
 
                 {selected.strategyChoice === "B" && (
                   <div className="grid2" style={{ marginTop: 16 }}>
@@ -437,15 +514,8 @@ export default function ConverterPage() {
                       </datalist>
                       <div className="small faint" style={{ marginTop: 4 }}>Defaults to the detected Main-Class / static main(). The entry method must be main([Ljava/lang/String;)V.</div>
                     </div>
-                    <div className="grid2" style={{ gap: 10 }}>
-                      <div>
-                        <label className="flabel" htmlFor="init-pages">Initial memory (pages)</label>
-                        <input id="init-pages" className="txt" style={{ width: "100%" }} type="number" min={1} value={selected.initialPages} placeholder="auto" onChange={(e) => patch(selected.id, (it) => ({ ...it, initialPages: e.target.value }))} />
-                      </div>
-                      <div>
-                        <label className="flabel" htmlFor="max-pages">Max memory (pages)</label>
-                        <input id="max-pages" className="txt" style={{ width: "100%" }} type="number" min={1} value={selected.maxPages} placeholder="1024" onChange={(e) => patch(selected.id, (it) => ({ ...it, maxPages: e.target.value }))} />
-                      </div>
+                    <div className="small faint" style={{ marginTop: 4 }}>
+                      WASM memory sizing (initial/max pages) lives in <strong>Conversion settings</strong> above and applies to every conversion.
                     </div>
                   </div>
                 )}
@@ -454,9 +524,48 @@ export default function ConverterPage() {
                   <button type="button" className="btn btn-primary" disabled={selected.converting} onClick={() => void convert(selected)}>
                     {selected.converting ? "Converting…" : `Convert with strategy ${selected.strategyChoice}`}
                   </button>
+                  {selected.converting && (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => { const t = cancelRef.current.get(selected.id); if (t) t.cancelled = true; }}
+                    >
+                      Cancel conversion
+                    </button>
+                  )}
                   <span className="small faint">Real 12-stage pipeline — progress and logs below come from the actual work.</span>
                 </div>
               </div>
+
+              {compareOthers.length > 0 && (
+                <div className="card">
+                  <div className="toolbar" style={{ marginBottom: 6 }}>
+                    <h2 style={{ margin: 0, fontSize: 16 }}>Compare archives</h2>
+                    <span className="spacer" />
+                    <label className="small muted" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      B:
+                      <select
+                        className="txt"
+                        value={selected.compareId ?? ""}
+                        onChange={(e) => patch(selected.id, (it) => ({ ...it, compareId: e.target.value || null }))}
+                      >
+                        <option value="">Select analyzed file…</option>
+                        {compareOthers.map((o) => (
+                          <option key={o.id} value={o.id}>{o.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  {compareData ? (
+                    <ComparePanel a={compareData.a} b={compareData.b} diff={compareData.diff} />
+                  ) : (
+                    <p className="small muted" style={{ margin: 0 }}>
+                      A is <span className="mono">{selected.name}</span>. Pick B to diff classes, resources, sources,
+                      dependencies (including version and scope changes), native libraries and metadata.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {(selected.converting || selected.logs.length > 0) && (
                 <div className="card">
@@ -551,7 +660,7 @@ function ResultSection({ item }: { item: QueueItem }) {
   return (
     <div style={{ marginTop: 16 }}>
       <div className="banner banner-ok">
-        <strong>Conversion complete.</strong> Strategy {result.strategy} · {result.durationMs} ms · ZIP {formatBytes(result.zipBytes.length)} ·{" "}
+        <strong>Conversion complete.</strong> Strategy {result.strategy} · backend {result.backend} · {result.durationMs} ms · ZIP {formatBytes(result.zipBytes.length)} ·{" "}
         {result.translated ? `${formatBytes(result.translated.wasm.length)} WASM, ${result.translated.functionCount} functions` : `${files.length} project files`}
         {result.translated && result.translated.warnings.length > 0 && ` · ${result.translated.warnings.length} translation warning(s) in the report`}
       </div>
@@ -578,6 +687,14 @@ function ResultSection({ item }: { item: QueueItem }) {
         </div>
         <div className="small faint" style={{ marginTop: 8 }}>{files.length} files · {formatBytes(totalSize)} uncompressed</div>
       </div>
+
+      <VerificationPanel
+        checks={result.verification}
+        stageDurationsMs={result.stageDurationsMs}
+        toolVersions={result.toolVersions}
+        backend={result.backend}
+        strategy={result.strategy}
+      />
 
       <div style={{ marginTop: 16 }}>{preview}</div>
     </div>

@@ -1,5 +1,9 @@
 import { DEFAULT_LIMITS, formatBytes } from "@/lib/zipinspect";
 import { HOST_IMPORTS } from "@/lib/translator";
+import { BACKENDS } from "@/lib/backends";
+import { API_DATABASE } from "@/lib/apidb";
+import { HARD_CAPS } from "@/lib/config";
+import { SAMPLE_GROUPS } from "@/lib/samples";
 
 export const metadata = { title: "Documentation — Jar2Wasm" };
 
@@ -124,6 +128,114 @@ export default function DocsPage() {
         <code>String[]</code>; stdin reads return EOF — console-input programs are out of scope for now and would be
         surfaced as such.
       </p>
+
+      <h2>Backends</h2>
+      <p>
+        Five backends are registered. Three run in this browser build; two are assessed for every package but are
+        honestly unavailable here because they require a JVM, which cannot execute inside a browser tab and is not
+        bundled. The table below is generated from the same registry the converter uses — statuses cannot drift from
+        the UI.
+      </p>
+      <table className="tbl">
+        <thead><tr><th>Backend</th><th>Status</th><th>Strategy</th><th>Notes</th></tr></thead>
+        <tbody>
+          {BACKENDS.map((b) => (
+            <tr key={b.id}>
+              <td style={{ fontWeight: 600 }}>{b.name}</td>
+              <td>{b.available ? <span className="badge badge-ok">available</span> : <span className="badge badge-warn">not in browser build</span>}</td>
+              <td className="mono small">{b.strategy ?? "—"}</td>
+              <td className="small muted">{b.unavailableReason ?? b.blurb}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p>
+        TeaVM remains the recommended local toolchain for apps whose classlib surface exceeds the native subset: run
+        TeaVM&apos;s CLI on a machine with a JDK, then drop its output package back into Jar2Wasm — the wasm-package
+        backend validates and repackages it. Nothing is faked in between.
+      </p>
+
+      <h2>API compatibility database</h2>
+      <p>
+        The <span className="mono">Inspector → API surface</span> tab classifies every constant-pool class reference
+        through this database (longest-prefix match). “Translated” = bytecode emitted directly; “hosted” = implemented
+        by the included host runtime; “unsupported” = refused with a named reason (not approximated). The TeaVM column
+        records what TeaVM&apos;s classlib covers, for migration planning. Generated live from the shipped registry:
+      </p>
+      <table className="tbl">
+        <thead><tr><th>Prefix</th><th>Area</th><th>Jar2Wasm native</th><th>TeaVM</th><th>Note / browser alternative</th></tr></thead>
+        <tbody>
+          {API_DATABASE.map((e) => (
+            <tr key={e.prefix}>
+              <td className="mono small">{e.prefix}</td>
+              <td style={{ fontWeight: 600 }}>{e.label}</td>
+              <td><span className={`badge ${e.native === "unsupported" ? "badge-err" : "badge-ok"}`}>{e.native}</span></td>
+              <td><span className={`badge ${e.teavm === "unsupported" ? "badge-warn" : "badge-ok"}`}>{e.teavm}</span></td>
+              <td className="small muted">{e.note}{e.replacement ? ` Alternative: ${e.replacement}` : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h2>Verification center</h2>
+      <p>
+        Producing a file is not success. After ZIP generation the pipeline re-opens the artifact and checks it:
+        archive integrity (two independent ZIP readers), report presence, WASM presence and validity (module
+        instantiation, expected exports for strategy B, original-path preservation for strategy C), strategy
+        consistency, and size sanity. Any failed check fails the conversion — the UI shows the evidence next to the
+        download. Per-stage durations and toolchain versions are recorded in the result and embedded in{" "}
+        <span className="mono">diagnostics/compatibility-report.json</span>.
+      </p>
+
+      <h2>Configuration &amp; security limits</h2>
+      <p>
+        The Converter&apos;s <strong>Conversion settings</strong> panel adjusts archive limits and WASM memory pages.
+        Values are clamped to hard browser caps and every adjustment is reported in the panel; importing a config
+        JSON never throws the app into a broken state. Defaults and caps, live from the code:
+      </p>
+      <ul>
+        <li>upload size: default {formatBytes(DEFAULT_LIMITS.maxArchiveBytes)}, hard cap {formatBytes(HARD_CAPS.maxArchiveBytes)};</li>
+        <li>per-entry uncompressed: default {formatBytes(DEFAULT_LIMITS.maxEntryUncompressed)}, hard cap {formatBytes(HARD_CAPS.maxEntryUncompressed)};</li>
+        <li>total uncompressed: default {formatBytes(DEFAULT_LIMITS.maxTotalUncompressed)}, hard cap {formatBytes(HARD_CAPS.maxTotalUncompressed)};</li>
+        <li>compression ratio: default {DEFAULT_LIMITS.maxCompressionRatio}×, hard cap {HARD_CAPS.maxCompressionRatio.toLocaleString()}×.</li>
+      </ul>
+      <p>
+        Nested archives are re-scanned under the same policy at every level (depth ≤ 2, node budget enforced), so a
+        hostile inner JAR cannot smuggle entries past the outer checks.
+      </p>
+
+      <h2>Browser runtime</h2>
+      <ul>
+        <li><strong>Isolation:</strong> translated modules run in a dedicated Web Worker; Stop terminates the worker outright. Strategy C HTML runs in a sandboxed iframe.</li>
+        <li><strong>Console:</strong> stdout/stderr stream back over <code>postMessage</code> with an error inspector line for traps and host failures.</li>
+        <li><strong>Virtual filesystem &amp; storage:</strong> the host runtime keeps app files in memory only. There is no persistence bridge to <code>localStorage</code>/<code>IndexedDB</code> and no network access — code that expects either is refused at coverage/analysis time rather than partially emulated.</li>
+        <li><strong>Networking:</strong> sockets and HTTP clients are unsupported (recorded as blockers). The browser&apos;s CORS policy applies to anything the generated page itself chooses to fetch.</li>
+        <li><strong>Display:</strong> preview sizes are adjustable, with a fullscreen mode; the downloadable project is a plain static site you can restyle freely.</li>
+      </ul>
+
+      <h2>Sample laboratory</h2>
+      <p>
+        Every fixture below is generated by <span className="mono">scripts/make-samples.mjs</span> (hand-assembled
+        bytecode, cross-checked against a real JVM during development) and exercised by the automated test suite.
+        Click one on the Converter to analyze it:
+      </p>
+      {SAMPLE_GROUPS.map((g) => (
+        <div key={g.id}>
+          <h3>{g.label}</h3>
+          <table className="tbl">
+            <thead><tr><th>Sample</th><th>What it is</th><th>Expected</th></tr></thead>
+            <tbody>
+              {g.samples.map((sm) => (
+                <tr key={sm.name}>
+                  <td className="mono small" style={{ fontWeight: 600 }}>{sm.name}</td>
+                  <td className="small muted">{sm.title} — {sm.desc}</td>
+                  <td><span className="badge badge-strat">{sm.expect}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
     </div>
   );
 }

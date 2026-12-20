@@ -18,7 +18,11 @@ export interface OutputInput {
   coverage?: CoverageResult;
   translated?: TranslateResult;
   wasmBytes?: Uint8Array; // translated module bytes (strategy B) or existing (C, single)
-  complexity: { level: string; reasons: string[] };
+  complexity: { level: string; reasons: string[] }
+  /** Backend that produced this artifact (see lib/backends.ts); recorded in diagnostics. */
+  backend?: string;
+  /** Toolchain versions (build info); recorded in diagnostics. */
+  toolVersions?: Record<string, string>;
   generatedAt: string; // ISO timestamp supplied by caller for determinism in tests
   memoryPages?: { initial: number; max: number };
 }
@@ -354,6 +358,8 @@ export function buildOutputProject(input: OutputInput): OutputProject {
           entryKey: input.translated.entryKey,
         }
       : undefined,
+    backend: input.backend,
+    toolVersions: input.toolVersions,
   });
 
   files.set("diagnostics/compatibility-report.json", JSON.stringify(reportJson, null, 2));

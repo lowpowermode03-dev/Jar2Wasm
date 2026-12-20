@@ -21,6 +21,10 @@ export interface DependencyInfo {
   name: string;
   version?: string;
   source: string; // pom.xml / build.gradle / embedded jar / manifest
+  /** Maven scope (compile/runtime/test/provided) or Gradle configuration
+   *  (implementation/api/compileOnly/runtimeOnly/testImplementation/files),
+   *  when the build file declares one. */
+  scope?: string;
 }
 
 export interface ApiFinding {
@@ -117,19 +121,20 @@ function parsePomDependencies(xml: string, source: string, deps: DependencyInfo[
     const g = block.match(/<groupId>([^<]+)<\/groupId>/)?.[1];
     const a = block.match(/<artifactId>([^<]+)<\/artifactId>/)?.[1];
     const v = block.match(/<version>([^<]+)<\/version>/)?.[1];
-    if (g && a) deps.push({ name: `${g}:${a}`, version: v, source });
+    const scope = block.match(/<scope>([^<]+)<\/scope>/)?.[1] ?? "compile";
+    if (g && a) deps.push({ name: `${g}:${a}`, version: v, source, scope });
   }
 }
 
 function parseGradleDependencies(text: string, source: string, deps: DependencyInfo[], out: { toolchain?: string }) {
   const tc = text.match(/JavaLanguageVersion\.of\((\d+)\)/) ?? text.match(/sourceCompatibility\s*=\s*['"]?(\d+)/);
   if (tc) out.toolchain = tc[1];
-  for (const m of text.matchAll(/(?:implementation|api|compileOnly|runtimeOnly|testImplementation)\s*\(?\s*['"]([^'"]+)['"]/g)) {
-    const coords = m[1].split(":");
-    if (coords.length >= 2) deps.push({ name: `${coords[0]}:${coords[1]}`, version: coords[2], source });
+  for (const m of text.matchAll(/(implementation|api|compileOnly|runtimeOnly|testImplementation)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+    const coords = m[2].split(":");
+    if (coords.length >= 2) deps.push({ name: `${coords[0]}:${coords[1]}`, version: coords[2], source, scope: m[1] });
   }
-  for (const m of text.matchAll(/(?:implementation|api)\s+files\(['"]([^'"]+)['"]\)/g)) {
-    deps.push({ name: m[1], source });
+  for (const m of text.matchAll(/(implementation|api)\s+files\(['"]([^'"]+)['"]\)/g)) {
+    deps.push({ name: m[2], source, scope: `${m[1]}:files` });
   }
 }
 
@@ -180,7 +185,7 @@ const API_PATTERNS: ApiPattern[] = [
   {
     category: "Threads & synchronization",
     severity: "warning",
-    testClass: (n) => n === "java/lang/Thread" || n.startsWith("java/util/concurrent/"),
+    testClass: (n) => ["java/lang/Thread", "java/lang/ThreadLocal", "java/lang/ThreadGroup", "java/lang/InheritableThreadLocal"].includes(n) || n.startsWith("java/util/concurrent/"),
     testInstruction: (n) => n === "monitorenter" || n === "monitorexit",
     recommendation: "The translator models a single-threaded execution. Threading/locking code needs a Web Worker + SharedArrayBuffer design or refactoring.",
   },
@@ -214,6 +219,42 @@ const API_PATTERNS: ApiPattern[] = [
     severity: "warning",
     testClass: (n) => n.startsWith("java/awt/desktop/") || n === "java/awt/Desktop",
     recommendation: "Desktop APIs (open file, browse) have no browser equivalent outside user-gesture mediated links.",
+  },
+  {
+    category: "Date & time (java.time / Date / Calendar)",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/time/") || ["java/util/Date", "java/util/Calendar", "java/util/GregorianCalendar", "java/util/TimeZone"].includes(n),
+    recommendation: "java.time and java.util.Date/Calendar are not in the translated subset (System.currentTimeMillis()/nanoTime() are). Use epoch-millis arithmetic, or compile with TeaVM locally — its classlib emulates java.time — and repackage the .wasm (strategy C).",
+  },
+  {
+    category: "Java serialization",
+    severity: "blocker",
+    testClass: (n) => n === "java/io/ObjectInputStream" || n === "java/io/ObjectOutputStream" || n === "java/io/Externalizable",
+    recommendation: "ObjectInputStream/ObjectOutputStream implement the Java serialization wire format, which neither backend reproduces. Persist explicit formats (JSON, binary layouts) instead.",
+  },
+  {
+    category: "Java serialization",
+    severity: "warning",
+    testClass: () => false, // marker-only: handled via cf.interfaces in scanApis
+    recommendation: "Classes implement Serializable, but no serialization streams were detected. Harmless unless Object*Stream is used (see the blocking finding).",
+  },
+  {
+    category: "Regular expressions (java.util.regex)",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/util/regex/"),
+    recommendation: "java.util.regex.Pattern/Matcher are not translated. String.split/contains-style helpers are covered; for real regexes use a TeaVM build (it bridges Pattern to JS RegExp) or hand-roll the matcher.",
+  },
+  {
+    category: "Text formatting (java.text)",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/text/"),
+    recommendation: "DateFormat/NumberFormat/MessageFormat locale machinery is not reproduced. Format manually with StringBuilder, or use JS Intl in an application-level host bridge.",
+  },
+  {
+    category: "NIO buffers & channels",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/nio/") && !n.startsWith("java/nio/file/"),
+    recommendation: "ByteBuffer/channels are outside the translated subset. Plain arrays and ByteArray streams cover most in-memory cases; TeaVM emulates common buffer types.",
   },
 ];
 
@@ -250,6 +291,10 @@ function scanApis(classes: Map<string, ClassFile>): ApiFinding[] {
         }
         if (ref.owner === "java/lang/Class" && ref.name === "forName") { /* covered */ }
       }
+    }
+    if (cf.interfaces.includes("java/io/Serializable")) {
+      const p = API_PATTERNS.find((x) => x.category === "Java serialization" && x.severity === "warning");
+      if (p) add(p, "java.io.Serializable (marker)", className);
     }
     for (const m of cf.methods) {
       if ((m.access & 0x0100) !== 0) {
