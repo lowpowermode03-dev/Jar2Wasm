@@ -19,7 +19,13 @@ Rust, or Emscripten installation is needed; nothing is uploaded to a server.
      monitors, jsr/ret, non-whitelisted JDK APIs, …) — never silently faked.
      The translated subset includes try/catch + `athrow` exception handling
      and a TeaVM-inspired classlib surface (Math, radix parse/format, bit
-     utilities, Character casing, Throwable messages).
+     utilities, Character casing, Throwable messages), plus bundled
+     reimplementations of the JDK classes translated alongside yours:
+     collections (ArrayList/LinkedList/HashMap/LinkedHashMap/HashSet/
+     LinkedHashSet, views, iterators, Arrays/Collections/Objects helpers),
+     Random (exact seeded JDK sequences), StringTokenizer, Optional,
+     BigInteger, and in-memory IO (ByteArray streams, StringReader/
+     StringWriter, BufferedReader, PrintWriter).
    - **C · Existing-WASM packaging** — validate the included `.wasm` module(s)
      and repackage the app verbatim with its HTML/JS entry point.
    - **D · Compatibility report + migration plan** — full incompatibility
@@ -84,6 +90,9 @@ in `tests/translator.test.ts`.
 Strategy B targets console-style applications over a whitelisted JDK surface
 (System.out printing, String/StringBuilder operations, boxing, arrays,
 inheritance + virtual dispatch, tableswitch/lookupswitch, invokedynamic
-string concatenation, Math helpers). Exception handling, native methods,
-threads, GUI, networking, NIO and reflection are reported as blockers
-(strategy D), not emulated. See the in-app Documentation page for the full list.
+string concatenation, Math helpers, collections, in-memory IO, Random,
+BigInteger — see the strategy B notes above). Native methods, threads,
+monitors, GUI, networking/file IO, NIO and reflection are reported as
+blockers (strategy D), not emulated, and HashMap/HashSet iteration follows
+insertion order rather than JDK bucket order. See the in-app Documentation
+page for the full list.

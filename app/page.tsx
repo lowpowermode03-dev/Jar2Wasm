@@ -11,7 +11,7 @@ import { addHistory, saveProject, newProjectId } from "@/lib/store";
 import { ReportView } from "@/components/ReportView";
 import { PreviewPanel } from "@/components/PreviewPanel";
 
-const SAMPLES = ["hello.jar", "loop.jar", "shapes.jar", "concat.jar", "resources.jar", "classlib.jar", "trycatch.jar", "native.jar", "wasm-app.zip", "project.zip", "invalid.jar"];
+const SAMPLES = ["hello.jar", "loop.jar", "shapes.jar", "concat.jar", "resources.jar", "classlib.jar", "trycatch.jar", "collections.jar", "native.jar", "wasm-app.zip", "project.zip", "invalid.jar"];
 
 type StageState = "pending" | "active" | "done" | "failed";
 

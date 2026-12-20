@@ -11,7 +11,13 @@ export const RUNTIME_JS_SOURCE = String.raw`
  * on the WebAssembly linear memory layout documented in the translator. */
 (function (global) {
   "use strict";
-  var CID = { STRING: 2, STRING_BUILDER: 3, INTEGER: 4, LONG: 5, FLOAT: 6, DOUBLE: 7, BOOLEAN: 11, CHARACTER: 12, BYTE: 13, SHORT: 14, ARRAY: -1 };
+  var CID = { STRING: 2, STRING_BUILDER: 3, INTEGER: 4, LONG: 5, FLOAT: 6, DOUBLE: 7, BOOLEAN: 11, CHARACTER: 12, BYTE: 13, SHORT: 14, THROWABLE: 15, ARRAY: -1,
+    ARRAYLIST: 25, LINKEDLIST: 26, HASHMAP: 27, LINKEDHASHMAP: 28, HASHSET: 29, LINKEDHASHSET: 30,
+    RANDOM: 31, STRING_TOKENIZER: 32, OPTIONAL: 33, ARRAYLIST_ITR: 34, ARRAYLIST_LISTITR: 35,
+    SIMPLE_ENTRY: 36, HASHMAP_KEYITER: 37, HASHMAP_VALITER: 38, HASHMAP_ENTRYITER: 39,
+    HASHMAP_KEYSET: 40, HASHMAP_VALUES: 41, HASHMAP_ENTRYSET: 42, LINKEDLIST_ITR: 43,
+    ARRAYS_ARRAYLIST: 44, BAOS: 45, BAIS: 46, STRING_WRITER: 47, STRING_READER: 48,
+    BUFFERED_READER: 49, PRINT_WRITER: 50, BIGINTEGER: 51 };
 
   function javaDoubleToString(x) {
     if (x !== x) return "NaN";
@@ -102,6 +108,12 @@ export const RUNTIME_JS_SOURCE = String.raw`
       if (cid === CID.CHARACTER) return allocStringFromJs(String.fromCharCode(readI32(ptr + 8) & 0xffff));
       if (cid === CID.BYTE) return allocStringFromJs(String(dv().getInt8(ptr + 8)));
       if (cid === CID.SHORT) return allocStringFromJs(String(dv().getInt16(ptr + 8, true)));
+      if (cid === CID.ARRAYLIST || cid === CID.LINKEDLIST || cid === CID.ARRAYS_ARRAYLIST ||
+          cid === CID.HASHSET || cid === CID.LINKEDHASHSET || cid === CID.HASHMAP_KEYSET || cid === CID.HASHMAP_VALUES ||
+          cid === CID.HASHMAP_ENTRYSET || cid === CID.HASHMAP || cid === CID.LINKEDHASHMAP ||
+          cid === CID.OPTIONAL || cid === CID.BIGINTEGER || cid === CID.SIMPLE_ENTRY) {
+        return allocStringFromJs(renderObj(ptr, 0, new Set()));
+      }
       var th = throwableLabel(ptr);
       if (th !== null) return allocStringFromJs(th);
       var name = classNames[cid];
@@ -112,6 +124,339 @@ export const RUNTIME_JS_SOURCE = String.raw`
       var end = (to === undefined) ? s.length : to;
       if (from < 0 || end < from || end > s.length) throw new Error("StringIndexOutOfBoundsException: " + from + ", " + end + ", " + s.length);
     }
+    // --- TeaVM-level classlib: host-backed object state ----------------------
+    // Keep in sync with lib/host.ts and lib/translator.ts.
+    var EXC_CELL_ADDR = 32;
+    var HK = new Map();
+    var idByName = new Map();
+    classNames.forEach(function (n, i) { if (n) idByName.set(n, i); });
+    var emptyListPtr = 0;
+
+    function st(ptr, init) {
+      var v = HK.get(ptr);
+      if (v === undefined) { v = init(); HK.set(ptr, v); }
+      return v;
+    }
+    function allocObj(cid, size) {
+      var p = alloc(size || 16);
+      writeI32(p, cid);
+      writeI32(p + 4, 0);
+      return p;
+    }
+    function raiseExc(name) {
+      var cid = idByName.has(name) ? idByName.get(name) : 15;
+      var p = allocObj(cid, 16);
+      writeI32(EXC_CELL_ADDR, p);
+    }
+    function isListState(s) { return !!s && (s.kind === "list" || s.kind === "arrlist"); }
+    function listItems(ptr) {
+      var s = HK.get(ptr);
+      if (s && s.kind === "arrlist") {
+        var len = readI32(s.arr + 4);
+        var out = [];
+        for (var i = 0; i < len; i++) out.push(readI32(s.arr + 12 + i * 4));
+        return out;
+      }
+      return st(ptr, function () { return { kind: "list", items: [] }; }).items;
+    }
+    function mapState(ptr) {
+      return st(ptr, function () { return { kind: "map", m: new Map() }; });
+    }
+    function setState(ptr) {
+      return st(ptr, function () { return { kind: "set", m: new Map() }; });
+    }
+    function entryPtr(mapPtr, k, v) {
+      var p = allocObj(CID.SIMPLE_ENTRY, 16);
+      HK.set(p, { kind: "entry", k: k, v: v, map: mapPtr });
+      return p;
+    }
+    function setItemsOf(ptr, s) {
+      if (s.kind === "set") return Array.from(s.m.values());
+      if (s.kind === "setview") {
+        var pm = mapState(s.parent).m;
+        if (s.mode === "keys") return Array.from(pm.values()).map(function (e) { return e.k; });
+        if (s.mode === "values") return Array.from(pm.values()).map(function (e) { return e.v; });
+        return Array.from(pm.values()).map(function (e) { return entryPtr(s.parent, e.k, e.v); });
+      }
+      return [];
+    }
+    function collItems(ptr) {
+      var s = HK.get(ptr);
+      if (!s) return listItems(ptr);
+      if (isListState(s)) return listItems(ptr);
+      if (s.kind === "set" || s.kind === "setview") return setItemsOf(ptr, s);
+      if (s.kind === "map") return Array.from(s.m.values()).map(function (e) { return e.k; });
+      return [];
+    }
+    function encodeKey(ptr) {
+      if (ptr === 0) return "n";
+      var cid = readI32(ptr);
+      switch (cid) {
+        case CID.STRING: return "s:" + readString(ptr);
+        case CID.INTEGER: return "i:" + readI32(ptr + 8);
+        case CID.BYTE: return "y:" + dv().getInt8(ptr + 8);
+        case CID.SHORT: return "h:" + dv().getInt16(ptr + 8, true);
+        case CID.LONG: return "l:" + dv().getBigInt64(ptr + 8, true).toString();
+        case CID.BOOLEAN: return "b:" + (readI32(ptr + 8) !== 0 ? 1 : 0);
+        case CID.CHARACTER: return "c:" + (readI32(ptr + 8) & 0xffff);
+        case CID.FLOAT: return "f:" + dv().getUint32(ptr + 8, true).toString(16);
+        case CID.DOUBLE: return "d:" + dv().getBigUint64(ptr + 8, true).toString(16);
+        default: return "o:" + ptr;
+      }
+    }
+    function objEq(a, b, depth) {
+      if (a === b) return true;
+      if (a === 0 || b === 0 || depth > 64) return false;
+      var ca = readI32(a);
+      var cb = readI32(b);
+      if (ca === CID.STRING && cb === CID.STRING) return readString(a) === readString(b);
+      if (ca !== cb) return false;
+      switch (ca) {
+        case CID.INTEGER: case CID.BYTE: case CID.SHORT: case CID.BOOLEAN: case CID.CHARACTER:
+          return readI32(a + 8) === readI32(b + 8);
+        case CID.LONG: return dv().getBigInt64(a + 8, true) === dv().getBigInt64(b + 8, true);
+        case CID.FLOAT: return dv().getUint32(a + 8, true) === dv().getUint32(b + 8, true);
+        case CID.DOUBLE: return dv().getBigUint64(a + 8, true) === dv().getBigUint64(b + 8, true);
+      }
+      var sa = HK.get(a);
+      var sb = HK.get(b);
+      if (!sa || !sb) return false;
+      if (isListState(sa) && isListState(sb)) {
+        var ia = listItems(a);
+        var ib = listItems(b);
+        if (ia.length !== ib.length) return false;
+        for (var i = 0; i < ia.length; i++) if (!objEq(ia[i], ib[i], depth + 1)) return false;
+        return true;
+      }
+      if (sa.kind === "map" && sb.kind === "map") {
+        if (sa.m.size !== sb.m.size) return false;
+        var ok = true;
+        sa.m.forEach(function (e, k) { var o = sb.m.get(k); if (!o || !objEq(e.v, o.v, depth + 1)) ok = false; });
+        return ok;
+      }
+      if ((sa.kind === "set" || sa.kind === "setview") && (sb.kind === "set" || sb.kind === "setview")) {
+        var ja = setItemsOf(a, sa);
+        var jb = setItemsOf(b, sb);
+        if (ja.length !== jb.length) return false;
+        return ja.every(function (x) { return jb.some(function (y) { return objEq(x, y, depth + 1); }); });
+      }
+      if (sa.kind === "entry" && sb.kind === "entry") return objEq(sa.k, sb.k, depth + 1) && objEq(sa.v, sb.v, depth + 1);
+      if (sa.kind === "optional" && sb.kind === "optional") return objEq(sa.v, sb.v, depth + 1);
+      if (sa.kind === "bigint" && sb.kind === "bigint") return sa.v === sb.v;
+      return false;
+    }
+    function objHash(ptr, depth) {
+      if (ptr === 0 || depth > 64) return 0;
+      var cid = readI32(ptr);
+      switch (cid) {
+        case CID.STRING: { var s = readString(ptr); var h = 0; for (var i = 0; i < s.length; i++) h = (31 * h + s.charCodeAt(i)) | 0; return h; }
+        case CID.INTEGER: case CID.BYTE: case CID.SHORT: case CID.CHARACTER: return readI32(ptr + 8) | 0;
+        case CID.BOOLEAN: return readI32(ptr + 8) !== 0 ? 1231 : 1237;
+        case CID.LONG: { var v = dv().getBigInt64(ptr + 8, true); return Number((v ^ (v >> 32n)) & 0xffffffffn) | 0; }
+        case CID.FLOAT: return dv().getUint32(ptr + 8, true) | 0;
+        case CID.DOUBLE: { var bits = dv().getBigUint64(ptr + 8, true); return Number((bits ^ (bits >> 32n)) & 0xffffffffn) | 0; }
+      }
+      var st2 = HK.get(ptr);
+      if (st2) {
+        if (isListState(st2)) { var lh = 1; var items = listItems(ptr); for (var j = 0; j < items.length; j++) lh = (31 * lh + objHash(items[j], depth + 1)) | 0; return lh; }
+        if (st2.kind === "map") { var mh = 0; st2.m.forEach(function (e) { mh = (mh + (objHash(e.k, depth + 1) ^ objHash(e.v, depth + 1))) | 0; }); return mh; }
+        if (st2.kind === "set" || st2.kind === "setview") { var sh = 0; var sits = setItemsOf(ptr, st2); for (var q = 0; q < sits.length; q++) sh = (sh + objHash(sits[q], depth + 1)) | 0; return sh; }
+        if (st2.kind === "entry") return (objHash(st2.k, depth + 1) ^ objHash(st2.v, depth + 1)) | 0;
+        if (st2.kind === "optional") return st2.v === 0 ? 0 : objHash(st2.v, depth + 1);
+        if (st2.kind === "bigint") {
+          var bv = st2.v;
+          var mag = bv < 0n ? -bv : bv;
+          var bh = 0n;
+          var x = mag;
+          while (x !== 0n) { bh ^= x & 0xffffffffn; x >>= 32n; }
+          var r = Number(bh & 0xffffffffn) | 0;
+          return bv < 0n ? -r : r;
+        }
+      }
+      return ptr | 0;
+    }
+    function renderObj(ptr, depth, seen) {
+      if (ptr === 0) return "null";
+      if (seen.has(ptr)) return "(this Collection)";
+      var cid = readI32(ptr);
+      switch (cid) {
+        case CID.STRING: return readString(ptr);
+        case CID.INTEGER: return String(readI32(ptr + 8));
+        case CID.LONG: return dv().getBigInt64(ptr + 8, true).toString();
+        case CID.FLOAT: return javaFloatToString(dv().getFloat32(ptr + 8, true));
+        case CID.DOUBLE: return javaDoubleToString(dv().getFloat64(ptr + 8, true));
+        case CID.BOOLEAN: return readI32(ptr + 8) !== 0 ? "true" : "false";
+        case CID.CHARACTER: return String.fromCharCode(readI32(ptr + 8) & 0xffff);
+        case CID.BYTE: return String(dv().getInt8(ptr + 8));
+        case CID.SHORT: return String(dv().getInt16(ptr + 8, true));
+      }
+      var s = HK.get(ptr);
+      if (s) {
+        seen.add(ptr);
+        try {
+          if (isListState(s) || s.kind === "set" || s.kind === "setview") {
+            var items = isListState(s) ? listItems(ptr) : setItemsOf(ptr, s);
+            return "[" + items.map(function (x) { return renderObj(x, depth + 1, seen); }).join(", ") + "]";
+          }
+          if (s.kind === "map") {
+            var parts = [];
+            s.m.forEach(function (e) { parts.push(renderObj(e.k, depth + 1, seen) + "=" + renderObj(e.v, depth + 1, seen)); });
+            return "{" + parts.join(", ") + "}";
+          }
+          if (s.kind === "entry") return renderObj(s.k, depth + 1, seen) + "=" + renderObj(s.v, depth + 1, seen);
+          if (s.kind === "optional") return s.v === 0 ? "Optional.empty" : "Optional[" + renderObj(s.v, depth + 1, seen) + "]";
+          if (s.kind === "bigint") return s.v.toString();
+          if (s.kind === "baos") return new TextDecoder().decode(new Uint8Array(s.bytes));
+        } finally { seen.delete(ptr); }
+      }
+      var th = throwableLabel(ptr);
+      if (th !== null) return th;
+      var name = classNames[cid];
+      return (name ? name.split("/").join(".") : "java.lang.Object") + "@" + (ptr >>> 0).toString(16);
+    }
+    function allocRefArray(items) {
+      var p = alloc(12 + items.length * 4);
+      writeI32(p, CID.ARRAY);
+      writeI32(p + 4, items.length);
+      writeI32(p + 8, CID.OBJECT);
+      for (var i = 0; i < items.length; i++) writeI32(p + 12 + i * 4, items[i]);
+      return p;
+    }
+    function allocByteArrayFromJs(bytes) {
+      var arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      var p = alloc(12 + arr.length);
+      writeI32(p, CID.ARRAY);
+      writeI32(p + 4, arr.length);
+      writeI32(p + 8, 4);
+      new Uint8Array(getMemory().buffer, p + 12, arr.length).set(arr);
+      return p;
+    }
+    function readByteArray(ptr) {
+      var len = readI32(ptr + 4);
+      return new Uint8Array(getMemory().buffer, ptr + 12, len).slice();
+    }
+    function checkIndex(idx, len) {
+      if (idx < 0 || idx >= len) { raiseExc("java/lang/IndexOutOfBoundsException"); return true; }
+      return false;
+    }
+    function naturalCompare(a, b) {
+      if (a === b) return 0;
+      var ca = readI32(a);
+      var cb = readI32(b);
+      if (ca === CID.STRING && cb === CID.STRING) {
+        var x = readString(a); var y = readString(b);
+        return x < y ? -1 : x > y ? 1 : 0;
+      }
+      if (ca !== cb) throw new Error("ClassCastException: incomparable types in natural ordering");
+      function cmpN(u, v) { return u < v ? -1 : u > v ? 1 : 0; }
+      switch (ca) {
+        case CID.INTEGER: case CID.BYTE: case CID.SHORT: case CID.CHARACTER:
+          return cmpN(readI32(a + 8) | 0, readI32(b + 8) | 0);
+        case CID.BOOLEAN: return cmpN(readI32(a + 8) !== 0 ? 1 : 0, readI32(b + 8) !== 0 ? 1 : 0);
+        case CID.LONG: { var lx = dv().getBigInt64(a + 8, true); var ly = dv().getBigInt64(b + 8, true); return lx < ly ? -1 : lx > ly ? 1 : 0; }
+        case CID.FLOAT: { var fx = dv().getFloat32(a + 8, true); var fy = dv().getFloat32(b + 8, true); return fx !== fx ? (fy !== fy ? 0 : 1) : fy !== fy ? -1 : cmpN(fx, fy); }
+        case CID.DOUBLE: { var dx = dv().getFloat64(a + 8, true); var dy = dv().getFloat64(b + 8, true); return dx !== dx ? (dy !== dy ? 0 : 1) : dy !== dy ? -1 : cmpN(dx, dy); }
+      }
+      var sa = HK.get(a);
+      var sb = HK.get(b);
+      if (sa && sb && sa.kind === "bigint" && sb.kind === "bigint") return sa.v < sb.v ? -1 : sa.v > sb.v ? 1 : 0;
+      throw new Error("ClassCastException: incomparable types in natural ordering");
+    }
+    function sortPtrs(items) { return items.slice().sort(naturalCompare); }
+    function newIter(cid, state) {
+      var p = allocObj(cid, 16);
+      HK.set(p, state);
+      return p;
+    }
+    function iterCidForList(recv, listIter) {
+      var cid = readI32(recv);
+      if (cid === CID.LINKEDLIST) return CID.LINKEDLIST_ITR;
+      return listIter ? CID.ARRAYLIST_LISTITR : CID.ARRAYLIST_ITR;
+    }
+    function snapshotIter(recv, items, cid) {
+      return newIter(cid, { kind: "iter", items: items.slice(), idx: 0, parent: recv, lastIdx: -1, lastItem: 0 });
+    }
+    function viewIteratorImpl(recv) {
+      var s = HK.get(recv);
+      if (!s || s.kind !== "setview") return snapshotIter(recv, [], CID.HASHMAP_KEYITER);
+      var pm = mapState(s.parent).m;
+      if (s.mode === "values") return snapshotIter(recv, Array.from(pm.values()).map(function (e) { return e.v; }), CID.HASHMAP_VALITER);
+      if (s.mode === "entries") return snapshotIter(recv, Array.from(pm.values()).map(function (e) { return entryPtr(s.parent, e.k, e.v); }), CID.HASHMAP_ENTRYITER);
+      return snapshotIter(recv, Array.from(pm.values()).map(function (e) { return e.k; }), CID.HASHMAP_KEYITER);
+    }
+    function viewContainsImpl(recv, obj) {
+      var s = HK.get(recv);
+      if (!s || s.kind !== "setview") return 0;
+      var pm = mapState(s.parent).m;
+      if (s.mode === "keys") return pm.has(encodeKey(obj)) ? 1 : 0;
+      if (s.mode === "values") { var found = false; pm.forEach(function (e) { if (objEq(e.v, obj, 0)) found = true; }); return found ? 1 : 0; }
+      var es = HK.get(obj);
+      if (es && es.kind === "entry") { var cur = pm.get(encodeKey(es.k)); return cur && objEq(cur.v, es.v, 0) ? 1 : 0; }
+      return 0;
+    }
+    var RND_MULT = 0x5deece66dn;
+    var RND_ADD = 0xbn;
+    var RND_MASK = (1n << 48n) - 1n;
+    function rndState(ptr) { return st(ptr, function () { return { kind: "random", seed: BigInt(Date.now()) & RND_MASK }; }); }
+    function rndNext(s, bits) {
+      s.seed = (s.seed * RND_MULT + RND_ADD) & RND_MASK;
+      return Number(s.seed >> BigInt(48 - bits));
+    }
+    function rndNextIntBound(s, bound) {
+      if ((bound & -bound) === bound) return Number((BigInt(bound) * BigInt(rndNext(s, 31))) >> 31n);
+      var bits = 0;
+      var val = 0;
+      do { bits = rndNext(s, 31); val = bits % bound; } while ((((bits - val + (bound - 1)) | 0) < 0));
+      return val;
+    }
+    function tokenize(str, delims, retDelims) {
+      function isD(c) { return delims === null ? (c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f") : delims.indexOf(c) >= 0; }
+      var out = [];
+      var i = 0;
+      while (i < str.length) {
+        var c = str[i];
+        if (isD(c)) { if (retDelims) out.push(c); i++; continue; }
+        var j = i;
+        while (j < str.length && !isD(str[j])) j++;
+        out.push(str.slice(i, j));
+        i = j;
+      }
+      return out;
+    }
+    function bigintOf(ptr) {
+      return st(ptr, function () { return { kind: "bigint", v: dv().getBigInt64(ptr + 8, true) }; });
+    }
+    function biVal(ptr) { return bigintOf(ptr).v; }
+    function newBigInt(v) {
+      var p = allocObj(CID.BIGINTEGER, 16);
+      HK.set(p, { kind: "bigint", v: v });
+      return p;
+    }
+    function readerDrain(ptr) {
+      var s = HK.get(ptr);
+      if (!s) return "";
+      if (s.kind === "sreader") { var r = s.str.slice(s.pos); s.pos = s.str.length; return r; }
+      if (s.kind === "breader") { breaderFill(s); var r2 = s.buf.slice(s.pos); s.pos = s.buf.length; return r2; }
+      return "";
+    }
+    function breaderFill(s) {
+      if (s.eof) return;
+      s.buf += readerDrain(s.src);
+      s.eof = true;
+    }
+    function pwText(recv, text, newline) {
+      var s = HK.get(recv);
+      if (!s || s.kind !== "pwriter") return;
+      var t = newline ? text + "\n" : text;
+      if (s.mode === "stream") hooks.write(t, s.target === 16);
+      else {
+        var ws = HK.get(s.target);
+        if (!ws) ws = st(s.target, function () { return { kind: "swriter", text: "" }; });
+        if (ws && ws.kind === "swriter") ws.text += t;
+        else if (ws && ws.kind === "pwriter") pwText(s.target, t, false);
+      }
+    }
+
     function throwableLabel(ptr) {
       var cid = readI32(ptr);
       var name = classNames[cid];
@@ -521,7 +866,680 @@ export const RUNTIME_JS_SOURCE = String.raw`
       objPrintStackTrace: function (p) {
         var label = throwableLabel(p);
         hooks.write((label !== null ? label : readString(objToString(p))) + "\n", true);
-      }
+      },
+      // --- TeaVM-level classlib (keep in sync with host.ts) ---
+      objEquals: function (a, b) { return objEq(a | 0, b | 0, 0) ? 1 : 0; },
+      objHashCode: function (a) { return objHash(a | 0, 0); },
+      longHashCode: function (v) { return Number((v ^ (v >> 32n)) & 0xffffffffn) | 0; },
+      boolHashCode: function (v) { return v !== 0 ? 1231 : 1237; },
+      doubleHashCode: function (v) { var buf = new ArrayBuffer(8); new DataView(buf).setFloat64(0, v, true); var bits = new DataView(buf).getBigUint64(0, true); return Number((bits ^ (bits >> 32n)) & 0xffffffffn) | 0; },
+      floatHashCode: function (v) { var buf = new ArrayBuffer(4); new DataView(buf).setFloat32(0, v, true); return new DataView(buf).getUint32(0, true) | 0; },
+      systemArraycopy: function (src, soff, dst, doff, len) {
+        var sizes = { 4: 1, 5: 2, 6: 4, 7: 8, 8: 1, 9: 2, 10: 4, 11: 8 };
+        var word = readI32(src + 8);
+        var esz = sizes[readI32(src)] === undefined ? 4 : (sizes[word] || 4);
+        var slen = readI32(src + 4);
+        var dlen = readI32(dst + 4);
+        if (soff < 0 || doff < 0 || len < 0 || soff + len > slen || doff + len > dlen) {
+          raiseExc("java/lang/ArrayIndexOutOfBoundsException");
+          return;
+        }
+        new Uint8Array(getMemory().buffer, dst + 12 + doff * esz, len * esz).set(new Uint8Array(getMemory().buffer, src + 12 + soff * esz, len * esz));
+      },
+      systemCurrentTimeMillis: function () { return BigInt(Date.now()); },
+      systemNanoTime: function () { return BigInt(Math.round(performance.now() * 1e6)); },
+      strGetBytes: function (a) { return allocByteArrayFromJs(enc.encode(readString(a))); },
+      listInit: function () {},
+      listInitCap: function () {},
+      listInitColl: function (recv, coll) { var t = listItems(recv); var src = collItems(coll); for (var i = 0; i < src.length; i++) t.push(src[i]); },
+      listAdd: function (recv, obj) {
+        var s = HK.get(recv);
+        if (s && s.kind === "arrlist") { raiseExc("java/lang/UnsupportedOperationException"); return 0; }
+        listItems(recv).push(obj | 0);
+        return 1;
+      },
+      listAddAt: function (recv, idx, obj) {
+        var s = HK.get(recv);
+        var items = listItems(recv);
+        if (idx < 0 || idx > items.length) { checkIndex(idx | 0, items.length + 1); return; }
+        if (s && s.kind === "arrlist") { raiseExc("java/lang/UnsupportedOperationException"); return; }
+        items.splice(idx | 0, 0, obj | 0);
+      },
+      listAddFirst: function (recv, obj) { listItems(recv).unshift(obj | 0); },
+      listAddLast: function (recv, obj) { listItems(recv).push(obj | 0); },
+      listGet: function (recv, idx) {
+        var items = listItems(recv);
+        if (checkIndex(idx | 0, items.length)) return 0;
+        return items[idx | 0];
+      },
+      listGetFirst: function (recv) {
+        var items = listItems(recv);
+        if (items.length === 0) { raiseExc("java/util/NoSuchElementException"); return 0; }
+        return items[0];
+      },
+      listGetLast: function (recv) {
+        var items = listItems(recv);
+        if (items.length === 0) { raiseExc("java/util/NoSuchElementException"); return 0; }
+        return items[items.length - 1];
+      },
+      listSet: function (recv, idx, obj) {
+        var s = HK.get(recv);
+        if (s && s.kind === "arrlist") {
+          var len = readI32(s.arr + 4);
+          if (checkIndex(idx | 0, len)) return 0;
+          var prev = readI32(s.arr + 12 + (idx | 0) * 4);
+          writeI32(s.arr + 12 + (idx | 0) * 4, obj | 0);
+          return prev;
+        }
+        var items = listItems(recv);
+        if (checkIndex(idx | 0, items.length)) return 0;
+        var prev2 = items[idx | 0];
+        items[idx | 0] = obj | 0;
+        return prev2;
+      },
+      listRemoveAt: function (recv, idx) {
+        var s = HK.get(recv);
+        if (s && s.kind === "arrlist") { raiseExc("java/lang/UnsupportedOperationException"); return 0; }
+        var items = listItems(recv);
+        if (checkIndex(idx | 0, items.length)) return 0;
+        return items.splice(idx | 0, 1)[0];
+      },
+      listRemoveObj: function (recv, obj) {
+        var s = HK.get(recv);
+        if (s && s.kind === "arrlist") { raiseExc("java/lang/UnsupportedOperationException"); return 0; }
+        var items = listItems(recv);
+        for (var i = 0; i < items.length; i++) {
+          if (objEq(items[i], obj | 0, 0)) { items.splice(i, 1); return 1; }
+        }
+        return 0;
+      },
+      listRemoveFirst: function (recv) {
+        var items = listItems(recv);
+        return items.length === 0 ? 0 : items.shift();
+      },
+      listRemoveLast: function (recv) {
+        var items = listItems(recv);
+        return items.length === 0 ? 0 : items.pop();
+      },
+      listSize: function (recv) { return listItems(recv).length; },
+      listIsEmpty: function (recv) { return listItems(recv).length === 0 ? 1 : 0; },
+      listContains: function (recv, obj) { var items = listItems(recv); for (var i = 0; i < items.length; i++) if (objEq(items[i], obj | 0, 0)) return 1; return 0; },
+      listIndexOf: function (recv, obj) { var items = listItems(recv); for (var i = 0; i < items.length; i++) if (objEq(items[i], obj | 0, 0)) return i; return -1; },
+      listLastIndexOf: function (recv, obj) {
+        var items = listItems(recv);
+        for (var i = items.length - 1; i >= 0; i--) if (objEq(items[i], obj | 0, 0)) return i;
+        return -1;
+      },
+      listClear: function (recv) {
+        var s = HK.get(recv);
+        if (s && s.kind === "arrlist") { raiseExc("java/lang/UnsupportedOperationException"); return; }
+        listItems(recv).length = 0;
+      },
+      listEnsure: function () {},
+      listTrim: function () {},
+      listToArray: function (recv) { return allocRefArray(listItems(recv).slice()); },
+      collToArrayInto: function (recv, arr) {
+        var items = collItems(recv);
+        if (arr === 0 || readI32(arr + 4) < items.length) return allocRefArray(items.slice());
+        for (var i = 0; i < items.length; i++) writeI32(arr + 12 + i * 4, items[i]);
+        if (readI32(arr + 4) > items.length) writeI32(arr + 12 + items.length * 4, 0);
+        return arr;
+      },
+      listIterator: function (recv) { return snapshotIter(recv, listItems(recv), iterCidForList(recv, false)); },
+      listListIterator: function (recv) { return newIter(iterCidForList(recv, true), { kind: "listiter", list: recv, idx: 0, last: -1 }); },
+      listListIteratorIdx: function (recv, idx) {
+        checkIndex(idx | 0, listItems(recv).length + 1);
+        return newIter(iterCidForList(recv, true), { kind: "listiter", list: recv, idx: idx | 0, last: -1 });
+      },
+      listSubList: function (recv, from, to) {
+        var items = listItems(recv);
+        if ((from | 0) < 0 || (to | 0) > items.length || (from | 0) > (to | 0)) { raiseExc("java/lang/IndexOutOfBoundsException"); return 0; }
+        var p = allocObj(CID.ARRAYLIST, 16);
+        HK.set(p, { kind: "list", items: items.slice(from | 0, to | 0) });
+        return p;
+      },
+      iterableIterator: function (recv) {
+        var s = HK.get(recv);
+        if (s && s.kind === "set") return snapshotIter(recv, setItemsOf(recv, s), CID.HASHMAP_KEYITER);
+        if (s && s.kind === "setview") return viewIteratorImpl(recv);
+        if (s && s.kind === "map") return snapshotIter(recv, Array.from(s.m.values()).map(function (e) { return e.k; }), CID.HASHMAP_KEYITER);
+        return snapshotIter(recv, listItems(recv), iterCidForList(recv, false));
+      },
+      iterHasNext: function (recv) {
+        var s = HK.get(recv);
+        if (!s) return 0;
+        if (s.kind === "listiter") return s.idx < listItems(s.list).length ? 1 : 0;
+        if (s.kind === "iter") return s.idx < s.items.length ? 1 : 0;
+        return 0;
+      },
+      iterNext: function (recv) {
+        var s = HK.get(recv);
+        if (s && s.kind === "listiter") {
+          var items = listItems(s.list);
+          if (s.idx >= items.length) { raiseExc("java/util/NoSuchElementException"); return 0; }
+          s.last = s.idx;
+          return items[s.idx++];
+        }
+        if (s && s.kind === "iter") {
+          if (s.idx >= s.items.length) { raiseExc("java/util/NoSuchElementException"); return 0; }
+          s.lastIdx = s.idx;
+          s.lastItem = s.items[s.idx];
+          return s.items[s.idx++];
+        }
+        raiseExc("java/util/NoSuchElementException");
+        return 0;
+      },
+      iterRemove: function (recv) {
+        var s = HK.get(recv);
+        if (!s) return;
+        if (s.kind === "listiter") {
+          if (s.last < 0) { raiseExc("java/lang/IllegalStateException"); return; }
+          var ps0 = HK.get(s.list);
+          if (ps0 && ps0.kind === "arrlist") { raiseExc("java/lang/UnsupportedOperationException"); return; }
+          listItems(s.list).splice(s.last, 1);
+          s.idx = s.last;
+          s.last = -1;
+          return;
+        }
+        if (s.kind === "iter") {
+          if (s.lastIdx < 0) { raiseExc("java/lang/IllegalStateException"); return; }
+          var ps = HK.get(s.parent);
+          if (ps) {
+            if (ps.kind === "list") {
+              var ii = listItems(s.parent).indexOf(s.lastItem);
+              if (ii >= 0) listItems(s.parent).splice(ii, 1);
+            } else if (ps.kind === "set") {
+              ps.m.delete(encodeKey(s.lastItem));
+            } else if (ps.kind === "map") {
+              var ls = HK.get(s.lastItem);
+              var keyPtr = ls && ls.kind === "entry" ? ls.k : s.lastItem;
+              ps.m.delete(encodeKey(keyPtr));
+            }
+          }
+          s.items.splice(s.lastIdx, 1);
+          s.idx = s.lastIdx;
+          s.lastIdx = -1;
+        }
+      },
+      iterHasPrev: function (recv) {
+        var s = HK.get(recv);
+        return s && s.kind === "listiter" && s.idx > 0 ? 1 : 0;
+      },
+      iterPrev: function (recv) {
+        var s = HK.get(recv);
+        if (!s || s.kind !== "listiter" || s.idx <= 0) { raiseExc("java/util/NoSuchElementException"); return 0; }
+        s.idx--;
+        s.last = s.idx;
+        return listItems(s.list)[s.idx];
+      },
+      iterNextIndex: function (recv) {
+        var s = HK.get(recv);
+        return s && s.kind === "listiter" ? s.idx : 0;
+      },
+      iterPrevIndex: function (recv) {
+        var s = HK.get(recv);
+        return s && s.kind === "listiter" ? s.idx - 1 : -1;
+      },
+      iterSet: function (recv, obj) {
+        var s = HK.get(recv);
+        if (!s || s.kind !== "listiter" || s.last < 0) { raiseExc("java/lang/IllegalStateException"); return; }
+        var ps = HK.get(s.list);
+        if (ps && ps.kind === "arrlist") { writeI32(ps.arr + 12 + s.last * 4, obj | 0); return; }
+        listItems(s.list)[s.last] = obj | 0;
+      },
+      iterAdd: function (recv, obj) {
+        var s = HK.get(recv);
+        if (!s || s.kind !== "listiter") { raiseExc("java/lang/IllegalStateException"); return; }
+        var ps = HK.get(s.list);
+        if (ps && ps.kind === "arrlist") { raiseExc("java/lang/UnsupportedOperationException"); return; }
+        listItems(s.list).splice(s.idx, 0, obj | 0);
+        s.idx++;
+        s.last = -1;
+      },
+      mapInit: function () {},
+      mapInitCap: function () {},
+      mapInitColl: function (recv, other) {
+        var os = HK.get(other);
+        if (os && os.kind === "map") os.m.forEach(function (e) { mapState(recv).m.set(encodeKey(e.k), { k: e.k, v: e.v }); });
+      },
+      mapPut: function (recv, k, v) {
+        var m = mapState(recv).m;
+        var key = encodeKey(k | 0);
+        var prev = m.get(key);
+        m.set(key, { k: k | 0, v: v | 0 });
+        return prev ? prev.v : 0;
+      },
+      mapGet: function (recv, k) {
+        var e = mapState(recv).m.get(encodeKey(k | 0));
+        return e ? e.v : 0;
+      },
+      mapGetOrDefault: function (recv, k, def) {
+        var e = mapState(recv).m.get(encodeKey(k | 0));
+        return e ? e.v : def | 0;
+      },
+      mapContainsKey: function (recv, k) { return mapState(recv).m.has(encodeKey(k | 0)) ? 1 : 0; },
+      mapContainsValue: function (recv, v) {
+        var found = false;
+        mapState(recv).m.forEach(function (e) { if (objEq(e.v, v | 0, 0)) found = true; });
+        return found ? 1 : 0;
+      },
+      mapRemove: function (recv, k) {
+        var m = mapState(recv).m;
+        var key = encodeKey(k | 0);
+        var prev = m.get(key);
+        if (prev) m.delete(key);
+        return prev ? prev.v : 0;
+      },
+      mapSize: function (recv) { return mapState(recv).m.size; },
+      mapIsEmpty: function (recv) { return mapState(recv).m.size === 0 ? 1 : 0; },
+      mapClear: function (recv) { mapState(recv).m.clear(); },
+      mapPutAll: function (recv, other) {
+        var os = HK.get(other);
+        if (os && os.kind === "map") os.m.forEach(function (e) { mapState(recv).m.set(encodeKey(e.k), { k: e.k, v: e.v }); });
+      },
+      mapKeySet: function (recv) { var p = allocObj(CID.HASHMAP_KEYSET, 16); HK.set(p, { kind: "setview", parent: recv, mode: "keys" }); return p; },
+      mapValues: function (recv) { var p = allocObj(CID.HASHMAP_VALUES, 16); HK.set(p, { kind: "setview", parent: recv, mode: "values" }); return p; },
+      mapEntrySet: function (recv) { var p = allocObj(CID.HASHMAP_ENTRYSET, 16); HK.set(p, { kind: "setview", parent: recv, mode: "entries" }); return p; },
+      setInit: function () {},
+      setInitColl: function (recv, coll) { var items = collItems(coll); for (var i = 0; i < items.length; i++) setState(recv).m.set(encodeKey(items[i]), items[i]); },
+      setAdd: function (recv, obj) {
+        var m = setState(recv).m;
+        var key = encodeKey(obj | 0);
+        var had = m.has(key);
+        if (!had) m.set(key, obj | 0);
+        return had ? 0 : 1;
+      },
+      setContains: function (recv, obj) {
+        var s = HK.get(recv);
+        if (s && s.kind === "setview") return viewContainsImpl(recv, obj | 0);
+        return setState(recv).m.has(encodeKey(obj | 0)) ? 1 : 0;
+      },
+      setRemoveElem: function (recv, obj) {
+        var s = HK.get(recv);
+        if (s && s.kind === "setview") {
+          var pm = mapState(s.parent).m;
+          if (s.mode === "keys") return pm.delete(encodeKey(obj | 0)) ? 1 : 0;
+          if (s.mode === "values") { var done = false; pm.forEach(function (e, k) { if (!done && objEq(e.v, obj | 0, 0)) { pm.delete(k); done = true; } }); return done ? 1 : 0; }
+          var es = HK.get(obj | 0);
+          if (es && es.kind === "entry") { var cur = pm.get(encodeKey(es.k)); if (cur && objEq(cur.v, es.v, 0)) { pm.delete(encodeKey(es.k)); return 1; } }
+          return 0;
+        }
+        return setState(recv).m.delete(encodeKey(obj | 0)) ? 1 : 0;
+      },
+      setSize: function (recv) {
+        var s = HK.get(recv);
+        if (s && s.kind === "setview") return mapState(s.parent).m.size;
+        return setState(recv).m.size;
+      },
+      setIsEmpty: function (recv) {
+        var s = HK.get(recv);
+        var n = s && s.kind === "setview" ? mapState(s.parent).m.size : setState(recv).m.size;
+        return n === 0 ? 1 : 0;
+      },
+      setClear: function (recv) { setState(recv).m.clear(); },
+      setIterator: function (recv) { return snapshotIter(recv, setItemsOf(recv, setState(recv)), CID.HASHMAP_KEYITER); },
+      setToArray: function (recv) { return allocRefArray(setItemsOf(recv, HK.get(recv) || setState(recv)).slice()); },
+      viewIterator: function (recv) { return viewIteratorImpl(recv); },
+      viewContains: function (recv, obj) { return viewContainsImpl(recv, obj | 0); },
+      viewClear: function (recv) {
+        var s = HK.get(recv);
+        if (s && s.kind === "setview") mapState(s.parent).m.clear();
+      },
+      entryGetKey: function (recv) { var s = HK.get(recv); return s && s.kind === "entry" ? s.k : 0; },
+      entryGetValue: function (recv) { var s = HK.get(recv); return s && s.kind === "entry" ? s.v : 0; },
+      entrySetValue: function (recv, v) {
+        var s = HK.get(recv);
+        if (!s || s.kind !== "entry") return 0;
+        var prev = s.v;
+        s.v = v | 0;
+        if (s.map !== 0) {
+          var e = mapState(s.map).m.get(encodeKey(s.k));
+          if (e) e.v = v | 0;
+        }
+        return prev;
+      },
+      entryInit: function (recv, k, v) { HK.set(recv, { kind: "entry", k: k | 0, v: v | 0, map: 0 }); },
+      entryNew: function (k, v) { return entryPtr(0, k | 0, v | 0); },
+      arraysAsList: function (arr) { var p = allocObj(CID.ARRAYS_ARRAYLIST, 16); HK.set(p, { kind: "arrlist", arr: arr | 0 }); return p; },
+      arraysSortIntArray: function (arr) {
+        var len = readI32(arr + 4);
+        var vals = [];
+        for (var i = 0; i < len; i++) vals.push(readI32(arr + 12 + i * 4));
+        vals.sort(function (x, y) { return x - y; });
+        for (var j = 0; j < len; j++) writeI32(arr + 12 + j * 4, vals[j]);
+      },
+      arraysSortLongArray: function (arr) {
+        var len = readI32(arr + 4);
+        var vals = [];
+        for (var i = 0; i < len; i++) vals.push(dv().getBigInt64(arr + 12 + i * 8, true));
+        vals.sort(function (x, y) { return x < y ? -1 : x > y ? 1 : 0; });
+        for (var j = 0; j < len; j++) dv().setBigInt64(arr + 12 + j * 8, vals[j], true);
+      },
+      arraysSortDoubleArray: function (arr) {
+        var len = readI32(arr + 4);
+        var vals = [];
+        for (var i = 0; i < len; i++) vals.push(dv().getFloat64(arr + 12 + i * 8, true));
+        vals.sort(function (x, y) { return x !== x ? (y !== y ? 0 : 1) : y !== y ? -1 : x < y ? -1 : x > y ? 1 : 0; });
+        for (var j = 0; j < len; j++) dv().setFloat64(arr + 12 + j * 8, vals[j], true);
+      },
+      arraysSortFloatArray: function (arr) {
+        var len = readI32(arr + 4);
+        var vals = [];
+        for (var i = 0; i < len; i++) vals.push(dv().getFloat32(arr + 12 + i * 4, true));
+        vals.sort(function (x, y) { return x !== x ? (y !== y ? 0 : 1) : y !== y ? -1 : x < y ? -1 : x > y ? 1 : 0; });
+        for (var j = 0; j < len; j++) dv().setFloat32(arr + 12 + j * 4, vals[j], true);
+      },
+      arraysSortObjArray: function (arr) {
+        var len = readI32(arr + 4);
+        var items = [];
+        for (var i = 0; i < len; i++) items.push(readI32(arr + 12 + i * 4));
+        var sorted = sortPtrs(items);
+        for (var j = 0; j < len; j++) writeI32(arr + 12 + j * 4, sorted[j]);
+      },
+      arraysToStringInt: function (arr) {
+        if (arr === 0) return allocStringFromJs("null");
+        var len = readI32(arr + 4);
+        var parts = [];
+        for (var i = 0; i < len; i++) parts.push(String(readI32(arr + 12 + i * 4)));
+        return allocStringFromJs("[" + parts.join(", ") + "]");
+      },
+      arraysToStringLong: function (arr) {
+        if (arr === 0) return allocStringFromJs("null");
+        var len = readI32(arr + 4);
+        var parts = [];
+        for (var i = 0; i < len; i++) parts.push(dv().getBigInt64(arr + 12 + i * 8, true).toString());
+        return allocStringFromJs("[" + parts.join(", ") + "]");
+      },
+      arraysToStringDouble: function (arr) {
+        if (arr === 0) return allocStringFromJs("null");
+        var len = readI32(arr + 4);
+        var parts = [];
+        for (var i = 0; i < len; i++) parts.push(javaDoubleToString(dv().getFloat64(arr + 12 + i * 8, true)));
+        return allocStringFromJs("[" + parts.join(", ") + "]");
+      },
+      arraysToStringFloat: function (arr) {
+        if (arr === 0) return allocStringFromJs("null");
+        var len = readI32(arr + 4);
+        var parts = [];
+        for (var i = 0; i < len; i++) parts.push(javaFloatToString(dv().getFloat32(arr + 12 + i * 4, true)));
+        return allocStringFromJs("[" + parts.join(", ") + "]");
+      },
+      arraysToStringObj: function (arr) {
+        if (arr === 0) return allocStringFromJs("null");
+        var len = readI32(arr + 4);
+        var parts = [];
+        for (var i = 0; i < len; i++) parts.push(renderObj(readI32(arr + 12 + i * 4), 0, new Set()));
+        return allocStringFromJs("[" + parts.join(", ") + "]");
+      },
+      arraysEqualsInt: function (a, b) {
+        if (a === b) return 1;
+        if (a === 0 || b === 0) return 0;
+        var la = readI32(a + 4);
+        if (la !== readI32(b + 4)) return 0;
+        for (var i = 0; i < la; i++) if (readI32(a + 12 + i * 4) !== readI32(b + 12 + i * 4)) return 0;
+        return 1;
+      },
+      arraysEqualsObj: function (a, b) {
+        if (a === b) return 1;
+        if (a === 0 || b === 0) return 0;
+        var la = readI32(a + 4);
+        if (la !== readI32(b + 4)) return 0;
+        for (var i = 0; i < la; i++) if (!objEq(readI32(a + 12 + i * 4), readI32(b + 12 + i * 4), 0)) return 0;
+        return 1;
+      },
+      collSortList: function (recv) {
+        var s = HK.get(recv);
+        var sorted = sortPtrs(listItems(recv));
+        if (s && s.kind === "arrlist") { for (var i = 0; i < sorted.length; i++) writeI32(s.arr + 12 + i * 4, sorted[i]); }
+        else { var items = listItems(recv); items.length = 0; for (var j = 0; j < sorted.length; j++) items.push(sorted[j]); }
+      },
+      collReverseList: function (recv) {
+        var s = HK.get(recv);
+        if (s && s.kind === "arrlist") {
+          var items = listItems(recv).reverse();
+          for (var i = 0; i < items.length; i++) writeI32(s.arr + 12 + i * 4, items[i]);
+        } else listItems(recv).reverse();
+      },
+      collShuffle: function (recv, rnd) {
+        var s = HK.get(rnd);
+        var items = listItems(recv);
+        for (var i = items.length; i > 1; i--) {
+          var j = s && s.kind === "random" ? rndNextIntBound(s, i) : Math.floor(Math.random() * i);
+          var t = items[i - 1]; items[i - 1] = items[j]; items[j] = t;
+        }
+      },
+      collShuffleOwn: function (recv) {
+        var items = listItems(recv);
+        for (var i = items.length; i > 1; i--) {
+          var j = Math.floor(Math.random() * i);
+          var t = items[i - 1]; items[i - 1] = items[j]; items[j] = t;
+        }
+      },
+      collEmptyList: function () {
+        if (emptyListPtr === 0) { emptyListPtr = allocObj(CID.ARRAYLIST, 16); HK.set(emptyListPtr, { kind: "list", items: [] }); }
+        return emptyListPtr;
+      },
+      collSingletonList: function (obj) { var p = allocObj(CID.ARRAYLIST, 16); HK.set(p, { kind: "list", items: [obj | 0] }); return p; },
+      objectsRequireNonNull: function (obj) {
+        if (obj === 0) { raiseExc("java/lang/NullPointerException"); return 0; }
+        return obj;
+      },
+      objectsToStringDef: function (obj, def) { return obj === 0 ? def | 0 : objToString(obj); },
+      objectsHashArray: function (arr) {
+        if (arr === 0) { raiseExc("java/lang/NullPointerException"); return 0; }
+        var len = readI32(arr + 4);
+        var h = 1;
+        for (var i = 0; i < len; i++) h = (31 * h + objHash(readI32(arr + 12 + i * 4), 0)) | 0;
+        return h;
+      },
+      randomInit0: function (recv) { HK.set(recv, { kind: "random", seed: (BigInt(Date.now()) ^ 0x5deece66dn) & RND_MASK }); },
+      randomInitSeed: function (recv, seed) { HK.set(recv, { kind: "random", seed: (seed ^ RND_MULT) & RND_MASK }); },
+      randomNextInt: function (recv) { return rndNext(rndState(recv), 32) | 0; },
+      randomNextIntBound: function (recv, bound) {
+        if ((bound | 0) <= 0) { raiseExc("java/lang/IllegalArgumentException"); return 0; }
+        return rndNextIntBound(rndState(recv), bound | 0);
+      },
+      randomNextLong: function (recv) {
+        var s = rndState(recv);
+        var hi = rndNext(s, 32);
+        var lo = rndNext(s, 32);
+        var v = (BigInt(hi) << 32n) + BigInt(lo);
+        if (v >= 1n << 63n) v -= 1n << 64n;
+        return v;
+      },
+      randomNextDouble: function (recv) {
+        var s = rndState(recv);
+        return Number((BigInt(rndNext(s, 26)) << 27n) + BigInt(rndNext(s, 27))) / 9007199254740992;
+      },
+      randomNextFloat: function (recv) { return Math.fround(rndNext(rndState(recv), 24) / 16777216); },
+      randomNextBoolean: function (recv) { return rndNext(rndState(recv), 1) !== 0 ? 1 : 0; },
+      randomNextBytes: function (recv, arr) {
+        var s = rndState(recv);
+        var len = readI32(arr + 4);
+        var i = 0;
+        while (i < len) {
+          var rnd = rndNext(s, 32);
+          for (var n = Math.min(len - i, 4); n > 0; n--) {
+            dv().setInt8(arr + 12 + i, rnd & 0xff);
+            rnd >>= 8;
+            i++;
+          }
+        }
+      },
+      tokenizerInit: function (recv, str) { HK.set(recv, { kind: "tokenizer", tokens: tokenize(readString(str), null, false), idx: 0 }); },
+      tokenizerInitDelims: function (recv, str, delims) { HK.set(recv, { kind: "tokenizer", tokens: tokenize(readString(str), readString(delims), false), idx: 0 }); },
+      tokenizerInitDelimsRet: function (recv, str, delims, ret) { HK.set(recv, { kind: "tokenizer", tokens: tokenize(readString(str), readString(delims), ret !== 0), idx: 0 }); },
+      tokenizerHasMore: function (recv) { var s = HK.get(recv); return s && s.idx < s.tokens.length ? 1 : 0; },
+      tokenizerNext: function (recv) {
+        var s = HK.get(recv);
+        if (!s || s.idx >= s.tokens.length) { raiseExc("java/util/NoSuchElementException"); return 0; }
+        return allocStringFromJs(s.tokens[s.idx++]);
+      },
+      tokenizerNextDelims: function (recv) {
+        var s = HK.get(recv);
+        if (!s || s.idx >= s.tokens.length) { raiseExc("java/util/NoSuchElementException"); return 0; }
+        return allocStringFromJs(s.tokens[s.idx++]);
+      },
+      tokenizerCount: function (recv) { var s = HK.get(recv); return s ? s.tokens.length - s.idx : 0; },
+      optionalOf: function (v) {
+        if (v === 0) { raiseExc("java/lang/NullPointerException"); var p0 = allocObj(CID.OPTIONAL, 16); HK.set(p0, { kind: "optional", v: 0 }); return p0; }
+        var p = allocObj(CID.OPTIONAL, 16); HK.set(p, { kind: "optional", v: v | 0 }); return p;
+      },
+      optionalOfNullable: function (v) { var p = allocObj(CID.OPTIONAL, 16); HK.set(p, { kind: "optional", v: v | 0 }); return p; },
+      optionalEmpty: function () { var p = allocObj(CID.OPTIONAL, 16); HK.set(p, { kind: "optional", v: 0 }); return p; },
+      optionalIsPresent: function (recv) { var s = HK.get(recv); return s && s.v !== 0 ? 1 : 0; },
+      optionalGet: function (recv) {
+        var s = HK.get(recv);
+        if (!s || s.v === 0) { raiseExc("java/util/NoSuchElementException"); return 0; }
+        return s.v;
+      },
+      optionalOrElse: function (recv, other) { var s = HK.get(recv); return s && s.v !== 0 ? s.v : other | 0; },
+      bigintInitStr: function (recv, str) {
+        var txt = readString(str).replace(/^\s+|\s+$/g, "");
+        HK.set(recv, { kind: "bigint", v: BigInt(txt) });
+      },
+      bigintInitLong: function (recv, v) { HK.set(recv, { kind: "bigint", v: v }); },
+      bigintValueOf: function (v) { return newBigInt(v); },
+      bigintAdd: function (a, b) { return newBigInt(biVal(a) + biVal(b)); },
+      bigintSub: function (a, b) { return newBigInt(biVal(a) - biVal(b)); },
+      bigintMul: function (a, b) { return newBigInt(biVal(a) * biVal(b)); },
+      bigintDiv: function (a, b) {
+        var d = biVal(b);
+        if (d === 0n) { raiseExc("java/lang/ArithmeticException"); return newBigInt(0n); }
+        return newBigInt(biVal(a) / d);
+      },
+      bigintRem: function (a, b) {
+        var d = biVal(b);
+        if (d === 0n) { raiseExc("java/lang/ArithmeticException"); return newBigInt(0n); }
+        return newBigInt(biVal(a) % d);
+      },
+      bigintNegate: function (a) { return newBigInt(-biVal(a)); },
+      bigintAbs: function (a) { var v = biVal(a); return newBigInt(v < 0n ? -v : v); },
+      bigintCompare: function (a, b) { var x = biVal(a); var y = biVal(b); return x < y ? -1 : x > y ? 1 : 0; },
+      bigintSignum: function (a) { var v = biVal(a); return v > 0n ? 1 : v < 0n ? -1 : 0; },
+      bigintToString: function (a) { return allocStringFromJs(biVal(a).toString()); },
+      bigintIntValue: function (a) { var x = biVal(a) & 0xffffffffn; if (x >= 0x80000000n) x -= 0x100000000n; return Number(x) | 0; },
+      bigintLongValue: function (a) { var x = biVal(a) & 0xffffffffffffffffn; if (x >= 1n << 63n) x -= 1n << 64n; return x; },
+      bigintPow: function (a, e) {
+        if ((e | 0) < 0) { raiseExc("java/lang/ArithmeticException"); return newBigInt(0n); }
+        return newBigInt(biVal(a) ** BigInt(e | 0));
+      },
+      bigintShiftLeft: function (a, n) { return newBigInt(biVal(a) << BigInt(n | 0)); },
+      bigintShiftRight: function (a, n) { return newBigInt(biVal(a) >> BigInt(n | 0)); },
+      baosInit: function () {},
+      baosInitCap: function () {},
+      baosWriteInt: function (recv, b) { st(recv, function () { return { kind: "baos", bytes: [] }; }).bytes.push(b & 0xff); },
+      baosWriteBytes: function (recv, arr) {
+        var s = st(recv, function () { return { kind: "baos", bytes: [] }; });
+        var bytes = readByteArray(arr);
+        for (var i = 0; i < bytes.length; i++) s.bytes.push(bytes[i]);
+      },
+      baosWriteBytesOff: function (recv, arr, off, len) {
+        var s = st(recv, function () { return { kind: "baos", bytes: [] }; });
+        var bytes = readByteArray(arr);
+        if ((off | 0) < 0 || (len | 0) < 0 || (off | 0) + (len | 0) > bytes.length) { raiseExc("java/lang/ArrayIndexOutOfBoundsException"); return; }
+        for (var i = 0; i < (len | 0); i++) s.bytes.push(bytes[(off | 0) + i]);
+      },
+      baosToArray: function (recv) { return allocByteArrayFromJs(st(recv, function () { return { kind: "baos", bytes: [] }; }).bytes); },
+      baosSize: function (recv) { return st(recv, function () { return { kind: "baos", bytes: [] }; }).bytes.length; },
+      baosToString: function (recv) { return allocStringFromJs(new TextDecoder().decode(new Uint8Array(st(recv, function () { return { kind: "baos", bytes: [] }; }).bytes))); },
+      baosReset: function (recv) { st(recv, function () { return { kind: "baos", bytes: [] }; }).bytes.length = 0; },
+      baisInit: function (recv, arr) { HK.set(recv, { kind: "bais", bytes: Array.from(readByteArray(arr)), pos: 0 }); },
+      baisInitOff: function (recv, arr, off, len) {
+        var bytes = readByteArray(arr);
+        if ((off | 0) < 0 || (len | 0) < 0 || (off | 0) + (len | 0) > bytes.length) { raiseExc("java/lang/ArrayIndexOutOfBoundsException"); HK.set(recv, { kind: "bais", bytes: [], pos: 0 }); return; }
+        HK.set(recv, { kind: "bais", bytes: Array.from(bytes), pos: off | 0 });
+      },
+      baisRead: function (recv) {
+        var s = st(recv, function () { return { kind: "bais", bytes: [], pos: 0 }; });
+        return s.pos < s.bytes.length ? s.bytes[s.pos++] : -1;
+      },
+      baisReadBytes: function (recv, arr, off, len) {
+        var s = st(recv, function () { return { kind: "bais", bytes: [], pos: 0 }; });
+        if ((len | 0) === 0) return 0;
+        if (s.pos >= s.bytes.length) return -1;
+        var n = Math.min(len | 0, s.bytes.length - s.pos);
+        for (var i = 0; i < n; i++) dv().setInt8(arr + 12 + (off | 0) + i, s.bytes[s.pos + i]);
+        s.pos += n;
+        return n;
+      },
+      baisAvailable: function (recv) {
+        var s = st(recv, function () { return { kind: "bais", bytes: [], pos: 0 }; });
+        return s.bytes.length - s.pos;
+      },
+      baisSkip: function (recv, n) {
+        var s = st(recv, function () { return { kind: "bais", bytes: [], pos: 0 }; });
+        var skip = Math.min(Number(n), s.bytes.length - s.pos);
+        s.pos += Math.max(0, skip);
+        return BigInt(Math.max(0, skip));
+      },
+      sreaderInit: function (recv, str) { HK.set(recv, { kind: "sreader", str: readString(str), pos: 0 }); },
+      sreaderRead: function (recv) {
+        var s = st(recv, function () { return { kind: "sreader", str: "", pos: 0 }; });
+        return s.pos < s.str.length ? s.str.charCodeAt(s.pos++) : -1;
+      },
+      sreaderReadChars: function (recv, arr, off, len) {
+        var s = st(recv, function () { return { kind: "sreader", str: "", pos: 0 }; });
+        if ((len | 0) === 0) return 0;
+        if (s.pos >= s.str.length) return -1;
+        var n = Math.min(len | 0, s.str.length - s.pos);
+        for (var i = 0; i < n; i++) dv().setUint16(arr + 12 + ((off | 0) + i) * 2, s.str.charCodeAt(s.pos + i), true);
+        s.pos += n;
+        return n;
+      },
+      sreaderReady: function () { return 1; },
+      swriterInit: function () {},
+      swriterWriteStr: function (recv, str) { st(recv, function () { return { kind: "swriter", text: "" }; }).text += readString(str); },
+      swriterWriteInt: function (recv, c) { st(recv, function () { return { kind: "swriter", text: "" }; }).text += String.fromCharCode(c & 0xffff); },
+      swriterWriteChars: function (recv, arr, off, len) {
+        var s = st(recv, function () { return { kind: "swriter", text: "" }; });
+        for (var i = 0; i < (len | 0); i++) s.text += String.fromCharCode(dv().getUint16(arr + 12 + ((off | 0) + i) * 2, true));
+      },
+      swriterWriteFullArray: function (recv, arr) {
+        var s = st(recv, function () { return { kind: "swriter", text: "" }; });
+        var len = readI32(arr + 4);
+        for (var i = 0; i < len; i++) s.text += String.fromCharCode(dv().getUint16(arr + 12 + i * 2, true));
+      },
+      swriterString: function (recv) { return allocStringFromJs(st(recv, function () { return { kind: "swriter", text: "" }; }).text); },
+      swriterGetBuffer: function (recv) {
+        var p = allocObj(CID.STRING_BUILDER, 32);
+        sbWrite(p, st(recv, function () { return { kind: "swriter", text: "" }; }).text);
+        return p;
+      },
+      breaderInit: function (recv, reader) { HK.set(recv, { kind: "breader", src: reader | 0, buf: "", pos: 0, eof: false }); },
+      breaderReadLine: function (recv) {
+        var s = st(recv, function () { return { kind: "breader", src: 0, buf: "", pos: 0, eof: true }; });
+        breaderFill(s);
+        if (s.pos >= s.buf.length) return 0;
+        var end = s.buf.indexOf("\n", s.pos);
+        if (end < 0) { var line0 = s.buf.slice(s.pos); s.pos = s.buf.length; return allocStringFromJs(line0.charAt(line0.length - 1) === "\r" ? line0.slice(0, -1) : line0); }
+        var line = s.buf.slice(s.pos, end);
+        s.pos = end + 1;
+        if (line.charAt(line.length - 1) === "\r") line = line.slice(0, -1);
+        return allocStringFromJs(line);
+      },
+      breaderReadChar: function (recv) {
+        var s = st(recv, function () { return { kind: "breader", src: 0, buf: "", pos: 0, eof: true }; });
+        breaderFill(s);
+        return s.pos < s.buf.length ? s.buf.charCodeAt(s.pos++) : -1;
+      },
+      pwriterInitStream: function (recv, ps) { HK.set(recv, { kind: "pwriter", mode: "stream", target: ps | 0 }); },
+      pwriterInitWriter: function (recv, w) { HK.set(recv, { kind: "pwriter", mode: "writer", target: w | 0 }); },
+      pwriterPrintStr: function (recv, str) { pwText(recv, readString(str), false); },
+      pwriterPrintInt: function (recv, v) { pwText(recv, String(v | 0), false); },
+      pwriterPrintLong: function (recv, v) { pwText(recv, v.toString(), false); },
+      pwriterPrintDouble: function (recv, v) { pwText(recv, javaDoubleToString(v), false); },
+      pwriterPrintBool: function (recv, v) { pwText(recv, v !== 0 ? "true" : "false", false); },
+      pwriterPrintChar: function (recv, v) { pwText(recv, String.fromCharCode(v & 0xffff), false); },
+      pwriterPrintObj: function (recv, obj) { pwText(recv, obj === 0 ? "null" : readString(objToString(obj)), false); },
+      pwriterPrintlnStr: function (recv, str) { pwText(recv, readString(str), true); },
+      pwriterPrintlnInt: function (recv, v) { pwText(recv, String(v | 0), true); },
+      pwriterPrintlnLong: function (recv, v) { pwText(recv, v.toString(), true); },
+      pwriterPrintlnDouble: function (recv, v) { pwText(recv, javaDoubleToString(v), true); },
+      pwriterPrintlnBool: function (recv, v) { pwText(recv, v !== 0 ? "true" : "false", true); },
+      pwriterPrintlnChar: function (recv, v) { pwText(recv, String.fromCharCode(v & 0xffff), true); },
+      pwriterPrintlnObj: function (recv, obj) { pwText(recv, obj === 0 ? "null" : readString(objToString(obj)), true); },
+      pwriterPrintln0: function (recv) { pwText(recv, "", true); }
     };
   }
 

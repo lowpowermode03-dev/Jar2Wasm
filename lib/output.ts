@@ -127,6 +127,7 @@ function readmeFor(input: OutputInput): string {
     lines.push("");
     lines.push("- Exception handling covers try/catch/athrow over the exception-table subset; uncaught exceptions print their type/message and stop. No stack-trace frames, and host-side failures surface as JS errors.");
     lines.push("- No threads, monitors, reflection, JNI/native libraries, or file/socket IO.");
+    lines.push("- Collections, Random, BigInteger and the in-memory streams are bundled host-backed reimplementations; HashMap/HashSet iterate in insertion order, not JDK bucket order.");
     lines.push("- Static initializers run eagerly, superclass-first, before `main`.");
     lines.push("- `Double.toString` formatting approximates the JDK algorithm.");
     lines.push("- `println(Object)` dispatches to the receiver's `toString()` (like Java),");
