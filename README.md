@@ -15,8 +15,11 @@ Rust, or Emscripten installation is needed; nothing is uploaded to a server.
      deep JDK surface) are identified and routed to D with the reasoning recorded.
    - **B · Bytecode → WASM translation** — real JVM-to-WebAssembly translation:
      `.class` files are parsed and emitted as a WASM module with a host runtime.
-     Refused when coverage finds unsupported constructs (try/catch, native
-     methods, monitors, non-whitelisted JDK APIs, …) — never silently faked.
+     Refused when coverage finds unsupported constructs (native methods,
+     monitors, jsr/ret, non-whitelisted JDK APIs, …) — never silently faked.
+     The translated subset includes try/catch + `athrow` exception handling
+     and a TeaVM-inspired classlib surface (Math, radix parse/format, bit
+     utilities, Character casing, Throwable messages).
    - **C · Existing-WASM packaging** — validate the included `.wasm` module(s)
      and repackage the app verbatim with its HTML/JS entry point.
    - **D · Compatibility report + migration plan** — full incompatibility

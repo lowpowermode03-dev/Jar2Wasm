@@ -48,6 +48,15 @@ export const CLASS_IDS = {
   BYTE_: 13,
   SHORT_: 14,
   THROWABLE: 15,
+  EXCEPTION: 16,
+  RUNTIME_EXCEPTION: 17,
+  ARITHMETIC_EXCEPTION: 18,
+  NULL_POINTER_EXCEPTION: 19,
+  ARRAY_INDEX_OUT_OF_BOUNDS_EXCEPTION: 20,
+  INDEX_OUT_OF_BOUNDS_EXCEPTION: 21,
+  CLASS_CAST_EXCEPTION: 22,
+  NEGATIVE_ARRAY_SIZE_EXCEPTION: 23,
+  ARRAY_STORE_EXCEPTION: 24,
   ARRAY: -1,
 } as const;
 
@@ -69,6 +78,13 @@ const PSEUDO_SUPER: Record<string, string[]> = {
   "java/lang/Throwable": ["java/lang/Object"],
   "java/lang/Exception": ["java/lang/Throwable", "java/lang/Object"],
   "java/lang/RuntimeException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/ArithmeticException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/NullPointerException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/ClassCastException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/NegativeArraySizeException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/ArrayStoreException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/IndexOutOfBoundsException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/lang/ArrayIndexOutOfBoundsException": ["java/lang/IndexOutOfBoundsException", "java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
 };
 
 const PSEUDO_INTERFACES: Record<string, string[]> = {
@@ -99,6 +115,15 @@ const PSEUDO_SIZE: Record<string, number> = {
   "java/lang/Number": 16,
   "java/io/PrintStream": 32,
   "java/lang/Throwable": 32,
+  "java/lang/Exception": 32,
+  "java/lang/RuntimeException": 32,
+  "java/lang/ArithmeticException": 32,
+  "java/lang/NullPointerException": 32,
+  "java/lang/ArrayIndexOutOfBoundsException": 32,
+  "java/lang/IndexOutOfBoundsException": 32,
+  "java/lang/ClassCastException": 32,
+  "java/lang/NegativeArraySizeException": 32,
+  "java/lang/ArrayStoreException": 32,
 };
 
 const PSEUDO_CLASS_OF: Record<string, number> = {
@@ -117,8 +142,15 @@ const PSEUDO_CLASS_OF: Record<string, number> = {
   "java/lang/Number": CLASS_IDS.NUMBER,
   "java/io/PrintStream": CLASS_IDS.PRINT_STREAM,
   "java/lang/Throwable": CLASS_IDS.THROWABLE,
-  "java/lang/Exception": CLASS_IDS.THROWABLE,
-  "java/lang/RuntimeException": CLASS_IDS.THROWABLE,
+  "java/lang/Exception": CLASS_IDS.EXCEPTION,
+  "java/lang/RuntimeException": CLASS_IDS.RUNTIME_EXCEPTION,
+  "java/lang/ArithmeticException": CLASS_IDS.ARITHMETIC_EXCEPTION,
+  "java/lang/NullPointerException": CLASS_IDS.NULL_POINTER_EXCEPTION,
+  "java/lang/ArrayIndexOutOfBoundsException": CLASS_IDS.ARRAY_INDEX_OUT_OF_BOUNDS_EXCEPTION,
+  "java/lang/IndexOutOfBoundsException": CLASS_IDS.INDEX_OUT_OF_BOUNDS_EXCEPTION,
+  "java/lang/ClassCastException": CLASS_IDS.CLASS_CAST_EXCEPTION,
+  "java/lang/NegativeArraySizeException": CLASS_IDS.NEGATIVE_ARRAY_SIZE_EXCEPTION,
+  "java/lang/ArrayStoreException": CLASS_IDS.ARRAY_STORE_EXCEPTION,
 };
 
 
@@ -138,6 +170,15 @@ export const PSEUDO_ID_MAP: Record<string, number> = {
   "java/lang/Number": CLASS_IDS.NUMBER,
   "java/io/PrintStream": CLASS_IDS.PRINT_STREAM,
   "java/lang/Throwable": CLASS_IDS.THROWABLE,
+  "java/lang/Exception": CLASS_IDS.EXCEPTION,
+  "java/lang/RuntimeException": CLASS_IDS.RUNTIME_EXCEPTION,
+  "java/lang/ArithmeticException": CLASS_IDS.ARITHMETIC_EXCEPTION,
+  "java/lang/NullPointerException": CLASS_IDS.NULL_POINTER_EXCEPTION,
+  "java/lang/ArrayIndexOutOfBoundsException": CLASS_IDS.ARRAY_INDEX_OUT_OF_BOUNDS_EXCEPTION,
+  "java/lang/IndexOutOfBoundsException": CLASS_IDS.INDEX_OUT_OF_BOUNDS_EXCEPTION,
+  "java/lang/ClassCastException": CLASS_IDS.CLASS_CAST_EXCEPTION,
+  "java/lang/NegativeArraySizeException": CLASS_IDS.NEGATIVE_ARRAY_SIZE_EXCEPTION,
+  "java/lang/ArrayStoreException": CLASS_IDS.ARRAY_STORE_EXCEPTION,
 };
 
 export const OUT_PTR = 8;
@@ -146,6 +187,20 @@ export const IN_PTR = 24;
 export const STRINGS_BASE = 1024;
 export const SP_CELL = 0;
 export const HEAP_CELL = 4;
+/** Pending-exception object pointer (0 = none). Set by trap sites / athrow /
+ * caught by the per-block landing pad; read by callers after wasm calls. */
+export const EXC_CELL = 32;
+/** Built-in exception classes materialized as singletons in the static image
+ * so runtime traps (NPE, /0, bounds, ...) can raise them without allocating. */
+export const BUILTIN_EXCEPTIONS = [
+  "java/lang/ArithmeticException",
+  "java/lang/NullPointerException",
+  "java/lang/ArrayIndexOutOfBoundsException",
+  "java/lang/IndexOutOfBoundsException",
+  "java/lang/ClassCastException",
+  "java/lang/NegativeArraySizeException",
+  "java/lang/ArrayStoreException",
+] as const;
 
 // ---------------------------------------------------------------------------
 // Host imports (fixed table; only used ones are emitted into the module, but
@@ -230,6 +285,93 @@ export const HOST_IMPORTS: HostImportSpec[] = [
   { name: "mathMinD", params: ["f64", "f64"], results: ["f64"] },
   { name: "mathPow", params: ["f64", "f64"], results: ["f64"] },
   { name: "strIndexOfChar", params: ["i32", "i32"], results: ["i32"] },
+  // --- TeaVM-inspired classlib expansion (append-only; indices stable) ---
+  { name: "strLastIndexOf", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strLastIndexOfFrom", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "strLastIndexOfChar", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strLastIndexOfCharFrom", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "strIndexOfCharFrom", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "strEqualsIgnoreCase", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strReplaceChar", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "strReplaceSeq", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "strRepeat", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strSplit", params: ["i32", "i32"], results: ["i32"] },
+  { name: "strToCharArray", params: ["i32"], results: ["i32"] },
+  { name: "strValueOfCharArray", params: ["i32"], results: ["i32"] },
+  { name: "strInitCharArray", params: ["i32", "i32"], results: [] },
+  { name: "strInitByteArray", params: ["i32", "i32"], results: [] },
+  { name: "sbReverse", params: ["i32"], results: ["i32"] },
+  { name: "sbDelete", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "sbInsertStr", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "sbAppendCharArray", params: ["i32", "i32"], results: ["i32"] },
+  { name: "sbAppendSb", params: ["i32", "i32"], results: ["i32"] },
+  { name: "sbSubstring", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "sbSubstringFrom", params: ["i32", "i32"], results: ["i32"] },
+  { name: "sbSetLength", params: ["i32", "i32"], results: [] },
+  { name: "sbInitCharArray", params: ["i32", "i32"], results: [] },
+  { name: "mathSin", params: ["f64"], results: ["f64"] },
+  { name: "mathCos", params: ["f64"], results: ["f64"] },
+  { name: "mathTan", params: ["f64"], results: ["f64"] },
+  { name: "mathAsin", params: ["f64"], results: ["f64"] },
+  { name: "mathAcos", params: ["f64"], results: ["f64"] },
+  { name: "mathAtan", params: ["f64"], results: ["f64"] },
+  { name: "mathSinh", params: ["f64"], results: ["f64"] },
+  { name: "mathCosh", params: ["f64"], results: ["f64"] },
+  { name: "mathTanh", params: ["f64"], results: ["f64"] },
+  { name: "mathExp", params: ["f64"], results: ["f64"] },
+  { name: "mathLog", params: ["f64"], results: ["f64"] },
+  { name: "mathLog10", params: ["f64"], results: ["f64"] },
+  { name: "mathExpm1", params: ["f64"], results: ["f64"] },
+  { name: "mathLog1p", params: ["f64"], results: ["f64"] },
+  { name: "mathCbrt", params: ["f64"], results: ["f64"] },
+  { name: "mathToRadians", params: ["f64"], results: ["f64"] },
+  { name: "mathToDegrees", params: ["f64"], results: ["f64"] },
+  { name: "mathRint", params: ["f64"], results: ["f64"] },
+  { name: "mathAtan2", params: ["f64", "f64"], results: ["f64"] },
+  { name: "mathHypot", params: ["f64", "f64"], results: ["f64"] },
+  { name: "mathFloorF", params: ["f32"], results: ["f32"] },
+  { name: "mathCeilF", params: ["f32"], results: ["f32"] },
+  { name: "mathFloorDivI", params: ["i32", "i32"], results: ["i32"] },
+  { name: "mathFloorModI", params: ["i32", "i32"], results: ["i32"] },
+  { name: "mathCeilDivI", params: ["i32", "i32"], results: ["i32"] },
+  { name: "mathCeilModI", params: ["i32", "i32"], results: ["i32"] },
+  { name: "mathFloorDivJ", params: ["i64", "i64"], results: ["i64"] },
+  { name: "mathFloorModJ", params: ["i64", "i64"], results: ["i64"] },
+  { name: "mathCeilDivJ", params: ["i64", "i64"], results: ["i64"] },
+  { name: "mathCeilModJ", params: ["i64", "i64"], results: ["i64"] },
+  { name: "mathFloorDivJI", params: ["i64", "i32"], results: ["i64"] },
+  { name: "mathFloorModJI", params: ["i64", "i32"], results: ["i64"] },
+  { name: "mathCeilDivJI", params: ["i64", "i32"], results: ["i64"] },
+  { name: "mathCeilModJI", params: ["i64", "i32"], results: ["i64"] },
+  { name: "intToStringRadix", params: ["i32", "i32"], results: ["i32"] },
+  { name: "longToStringRadix", params: ["i64", "i32"], results: ["i32"] },
+  { name: "parseIntRadix", params: ["i32", "i32"], results: ["i32"] },
+  { name: "parseLongRadix", params: ["i32", "i32"], results: ["i64"] },
+  { name: "intBitCount", params: ["i32"], results: ["i32"] },
+  { name: "longBitCount", params: ["i64"], results: ["i32"] },
+  { name: "intSignum", params: ["i32"], results: ["i32"] },
+  { name: "longSignum", params: ["i64"], results: ["i32"] },
+  { name: "intNumberOfLeadingZeros", params: ["i32"], results: ["i32"] },
+  { name: "intNumberOfTrailingZeros", params: ["i32"], results: ["i32"] },
+  { name: "longNumberOfLeadingZeros", params: ["i64"], results: ["i32"] },
+  { name: "longNumberOfTrailingZeros", params: ["i64"], results: ["i32"] },
+  { name: "intToHexString", params: ["i32"], results: ["i32"] },
+  { name: "intToBinaryString", params: ["i32"], results: ["i32"] },
+  { name: "intToOctalString", params: ["i32"], results: ["i32"] },
+  { name: "longToHexString", params: ["i64"], results: ["i32"] },
+  { name: "longToBinaryString", params: ["i64"], results: ["i32"] },
+  { name: "longToOctalString", params: ["i64"], results: ["i32"] },
+  { name: "parseFloat", params: ["i32"], results: ["f32"] },
+  { name: "parseBool", params: ["i32"], results: ["i32"] },
+  { name: "charIsDigit", params: ["i32"], results: ["i32"] },
+  { name: "charIsLetter", params: ["i32"], results: ["i32"] },
+  { name: "charIsLetterOrDigit", params: ["i32"], results: ["i32"] },
+  { name: "charIsWhitespace", params: ["i32"], results: ["i32"] },
+  { name: "charToUpper", params: ["i32"], results: ["i32"] },
+  { name: "charToLower", params: ["i32"], results: ["i32"] },
+  { name: "excInitMsg", params: ["i32", "i32"], results: [] },
+  { name: "excInitMsg2", params: ["i32", "i32", "i32"], results: [] },
+  { name: "objPrintStackTrace", params: ["i32"], results: [] },
 ];
 
 const HOST_INDEX = new Map(HOST_IMPORTS.map((h, i) => [h.name, i]));
@@ -501,6 +643,7 @@ function stackEffect(cf: ClassFile, ins: Instruction): InsEffect | { error: stri
     case "i2l": case "i2f": case "i2d": case "l2i": case "l2f": case "l2d":
     case "f2i": case "f2l": case "f2d": case "d2i": case "d2l": case "d2f":
     case "i2b": case "i2c": case "i2s":
+      return { pops: 1, pushes: 1 };
     case "ifeq": case "ifne": case "iflt": case "ifge": case "ifgt": case "ifle":
     case "ifnull": case "ifnonnull": case "arraylength": case "instanceof":
     case "checkcast": case "putfield2marker-never":
@@ -584,6 +727,10 @@ export function simulateHeights(method: ClassMethod, cf: ClassFile): HeightInfo 
   if (method.instructions.length === 0) return { heightIn, maxHeight: 0, error: "Method has no code" };
   const worklist: number[] = [0];
   heightIn.set(0, 0);
+  // Exception handlers start with the thrown object on the operand stack.
+  for (const ex of method.exceptions) {
+    if (!heightIn.has(ex.handlerPc)) { heightIn.set(ex.handlerPc, 1); worklist.push(ex.handlerPc); }
+  }
   let maxHeight = 0;
   let guard = 0;
   while (worklist.length) {
@@ -664,12 +811,34 @@ function parseDesc(desc: string) {
   return parseMethodDescriptor(desc);
 }
 
+/**
+ * True for java/lang/Throwable and its (pseudo or jar-defined) subclasses.
+ * Jar subclasses cannot be seen by this pure classifier, so the conventional
+ * *Throwable / *Exception / *Error naming is used as a heuristic — it only
+ * routes getMessage/toString/printStackTrace/fillInStackTrace, whose
+ * implementations read just the class id and message word of the object.
+ */
+function isThrowableFamily(owner: string): boolean {
+  if (owner === "java/lang/Throwable") return true;
+  const supers = PSEUDO_SUPER[owner];
+  if (supers && supers.includes("java/lang/Throwable")) return true;
+  const simple = owner.slice(owner.lastIndexOf("/") + 1);
+  return simple === "Throwable" || simple.endsWith("Exception") || simple.endsWith("Error");
+}
+
 /** Whitelisted JDK static/instance calls that map to host imports or inline code. */
 export function classifyExternalCall(owner: string, name: string, desc: string, kind: string): CallPlan {
   const key = `${owner}#${name}${desc}`;
   // println modifiers handled specially at call sites with PrintStream owner.
   const host = (n: string): CallPlan => ({ type: "host", importName: n });
   const inline = (id: string): CallPlan => ({ type: "inline", id });
+
+  if (isThrowableFamily(owner)) {
+    if (name === "getMessage" && desc === "()Ljava/lang/String;") return inline("excMessage");
+    if (name === "toString" && desc === "()Ljava/lang/String;") return host("objToString");
+    if (name === "printStackTrace" && desc === "()V") return host("objPrintStackTrace");
+    if (name === "fillInStackTrace" && desc === "()Ljava/lang/Throwable;") return inline("identity");
+  }
 
   switch (key) {
     // String instance methods (also reachable via dispatch fallback)
@@ -765,6 +934,101 @@ export function classifyExternalCall(owner: string, name: string, desc: string, 
     case "java/lang/Integer#parseInt(Ljava/lang/String;)I": return host("parseInt");
     case "java/lang/Long#parseLong(Ljava/lang/String;)J": return host("parseLong");
     case "java/lang/Double#parseDouble(Ljava/lang/String;)D": return host("parseDouble");
+    // --- TeaVM-inspired classlib expansion ---
+    case "java/lang/String#indexOf(II)I": return host("strIndexOfCharFrom");
+    case "java/lang/String#lastIndexOf(Ljava/lang/String;)I": return host("strLastIndexOf");
+    case "java/lang/String#lastIndexOf(Ljava/lang/String;I)I": return host("strLastIndexOfFrom");
+    case "java/lang/String#lastIndexOf(I)I": return host("strLastIndexOfChar");
+    case "java/lang/String#lastIndexOf(II)I": return host("strLastIndexOfCharFrom");
+    case "java/lang/String#equalsIgnoreCase(Ljava/lang/String;)Z": return host("strEqualsIgnoreCase");
+    case "java/lang/String#replace(CC)Ljava/lang/String;": return host("strReplaceChar");
+    case "java/lang/String#replace(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;": return host("strReplaceSeq");
+    case "java/lang/String#repeat(I)Ljava/lang/String;": return host("strRepeat");
+    case "java/lang/String#split(Ljava/lang/String;)[Ljava/lang/String;": return host("strSplit");
+    case "java/lang/String#toCharArray()[C": return host("strToCharArray");
+    case "java/lang/String#valueOf([C)Ljava/lang/String;": return host("strValueOfCharArray");
+    case "java/lang/StringBuilder#reverse()Ljava/lang/StringBuilder;": return host("sbReverse");
+    case "java/lang/StringBuffer#reverse()Ljava/lang/StringBuffer;": return host("sbReverse");
+    case "java/lang/StringBuilder#delete(II)Ljava/lang/StringBuilder;": return host("sbDelete");
+    case "java/lang/StringBuffer#delete(II)Ljava/lang/StringBuffer;": return host("sbDelete");
+    case "java/lang/StringBuilder#insert(ILjava/lang/String;)Ljava/lang/StringBuilder;": return host("sbInsertStr");
+    case "java/lang/StringBuffer#insert(ILjava/lang/String;)Ljava/lang/StringBuffer;": return host("sbInsertStr");
+    case "java/lang/StringBuilder#append([C)Ljava/lang/StringBuilder;": return host("sbAppendCharArray");
+    case "java/lang/StringBuffer#append([C)Ljava/lang/StringBuffer;": return host("sbAppendCharArray");
+    case "java/lang/StringBuilder#append(Ljava/lang/StringBuffer;)Ljava/lang/StringBuilder;": return host("sbAppendSb");
+    case "java/lang/StringBuffer#append(Ljava/lang/StringBuffer;)Ljava/lang/StringBuffer;": return host("sbAppendSb");
+    case "java/lang/StringBuilder#substring(II)Ljava/lang/String;": return host("sbSubstring");
+    case "java/lang/StringBuilder#substring(I)Ljava/lang/String;": return host("sbSubstringFrom");
+    case "java/lang/StringBuffer#substring(II)Ljava/lang/String;": return host("sbSubstring");
+    case "java/lang/StringBuffer#substring(I)Ljava/lang/String;": return host("sbSubstringFrom");
+    case "java/lang/StringBuilder#setLength(I)V": return host("sbSetLength");
+    case "java/lang/StringBuffer#setLength(I)V": return host("sbSetLength");
+    case "java/lang/Math#sin(D)D": return host("mathSin");
+    case "java/lang/Math#cos(D)D": return host("mathCos");
+    case "java/lang/Math#tan(D)D": return host("mathTan");
+    case "java/lang/Math#asin(D)D": return host("mathAsin");
+    case "java/lang/Math#acos(D)D": return host("mathAcos");
+    case "java/lang/Math#atan(D)D": return host("mathAtan");
+    case "java/lang/Math#atan2(DD)D": return host("mathAtan2");
+    case "java/lang/Math#sinh(D)D": return host("mathSinh");
+    case "java/lang/Math#cosh(D)D": return host("mathCosh");
+    case "java/lang/Math#tanh(D)D": return host("mathTanh");
+    case "java/lang/Math#exp(D)D": return host("mathExp");
+    case "java/lang/Math#log(D)D": return host("mathLog");
+    case "java/lang/Math#log10(D)D": return host("mathLog10");
+    case "java/lang/Math#expm1(D)D": return host("mathExpm1");
+    case "java/lang/Math#log1p(D)D": return host("mathLog1p");
+    case "java/lang/Math#hypot(DD)D": return host("mathHypot");
+    case "java/lang/Math#cbrt(D)D": return host("mathCbrt");
+    case "java/lang/Math#toRadians(D)D": return host("mathToRadians");
+    case "java/lang/Math#toDegrees(D)D": return host("mathToDegrees");
+    case "java/lang/Math#rint(D)D": return host("mathRint");
+    case "java/lang/Math#floor(F)F": return host("mathFloorF");
+    case "java/lang/Math#ceil(F)F": return host("mathCeilF");
+    case "java/lang/Math#floorDiv(II)I": return host("mathFloorDivI");
+    case "java/lang/Math#floorMod(II)I": return host("mathFloorModI");
+    case "java/lang/Math#ceilDiv(II)I": return host("mathCeilDivI");
+    case "java/lang/Math#ceilMod(II)I": return host("mathCeilModI");
+    case "java/lang/Math#floorDiv(JJ)J": return host("mathFloorDivJ");
+    case "java/lang/Math#floorMod(JJ)J": return host("mathFloorModJ");
+    case "java/lang/Math#ceilDiv(JJ)J": return host("mathCeilDivJ");
+    case "java/lang/Math#ceilMod(JJ)J": return host("mathCeilModJ");
+    case "java/lang/Math#floorDiv(JI)J": return host("mathFloorDivJI");
+    case "java/lang/Math#floorMod(JI)J": return host("mathFloorModJI");
+    case "java/lang/Math#ceilDiv(JI)J": return host("mathCeilDivJI");
+    case "java/lang/Math#ceilMod(JI)J": return host("mathCeilModJI");
+    case "java/lang/Integer#toString(II)Ljava/lang/String;": return host("intToStringRadix");
+    case "java/lang/Long#toString(JI)Ljava/lang/String;": return host("longToStringRadix");
+    case "java/lang/Integer#parseInt(Ljava/lang/String;I)I": return host("parseIntRadix");
+    case "java/lang/Long#parseLong(Ljava/lang/String;I)J": return host("parseLongRadix");
+    case "java/lang/Integer#bitCount(I)I": return host("intBitCount");
+    case "java/lang/Long#bitCount(J)I": return host("longBitCount");
+    case "java/lang/Integer#signum(I)I": return host("intSignum");
+    case "java/lang/Long#signum(J)I": return host("longSignum");
+    case "java/lang/Integer#numberOfLeadingZeros(I)I": return host("intNumberOfLeadingZeros");
+    case "java/lang/Integer#numberOfTrailingZeros(I)I": return host("intNumberOfTrailingZeros");
+    case "java/lang/Long#numberOfLeadingZeros(J)I": return host("longNumberOfLeadingZeros");
+    case "java/lang/Long#numberOfTrailingZeros(J)I": return host("longNumberOfTrailingZeros");
+    case "java/lang/Integer#toHexString(I)Ljava/lang/String;": return host("intToHexString");
+    case "java/lang/Integer#toBinaryString(I)Ljava/lang/String;": return host("intToBinaryString");
+    case "java/lang/Integer#toOctalString(I)Ljava/lang/String;": return host("intToOctalString");
+    case "java/lang/Long#toHexString(J)Ljava/lang/String;": return host("longToHexString");
+    case "java/lang/Long#toBinaryString(J)Ljava/lang/String;": return host("longToBinaryString");
+    case "java/lang/Long#toOctalString(J)Ljava/lang/String;": return host("longToOctalString");
+    case "java/lang/Float#parseFloat(Ljava/lang/String;)F": return host("parseFloat");
+    case "java/lang/Boolean#parseBoolean(Ljava/lang/String;)Z": return host("parseBool");
+    case "java/lang/Character#isDigit(C)Z": return host("charIsDigit");
+    case "java/lang/Character#isDigit(I)Z": return host("charIsDigit");
+    case "java/lang/Character#isLetter(C)Z": return host("charIsLetter");
+    case "java/lang/Character#isLetter(I)Z": return host("charIsLetter");
+    case "java/lang/Character#isLetterOrDigit(C)Z": return host("charIsLetterOrDigit");
+    case "java/lang/Character#isLetterOrDigit(I)Z": return host("charIsLetterOrDigit");
+    case "java/lang/Character#isWhitespace(C)Z": return host("charIsWhitespace");
+    case "java/lang/Character#isWhitespace(I)Z": return host("charIsWhitespace");
+    case "java/lang/Character#toUpperCase(C)C": return host("charToUpper");
+    case "java/lang/Character#toUpperCase(I)I": return host("charToUpper");
+    case "java/lang/Character#toLowerCase(C)C": return host("charToLower");
+    case "java/lang/Character#toLowerCase(I)I": return host("charToLower");
     // Object methods reached via dispatch fallback (not direct classify)
     case "java/lang/Object#toString()Ljava/lang/String;": return host("objToString");
     case "java/lang/Object#hashCode()I": return inline("identityHash");
@@ -815,7 +1079,7 @@ export interface CoverageResult {
 }
 
 const UNSUPPORTED_OPS = new Set([
-  "athrow", "monitorenter", "monitorexit", "jsr", "jsr_w", "ret", "multianewarray",
+  "monitorenter", "monitorexit", "jsr", "jsr_w", "ret", "multianewarray",
 ]);
 
 export function assessTranslation(
@@ -879,11 +1143,16 @@ export function assessTranslation(
     heights.set(item.key, hinfo);
     if (hinfo.error) addReason(where, `Bytecode validation failed: ${hinfo.error}`);
 
-    if (item.method.exceptions.length > 0) {
-      addReason(where, "try/catch exception handlers are not translated (exceptions are unsupported in this subset)");
-    }
     if ((item.method.access & 0x0100) !== 0) addReason(where, "Method is native (JNI)");
     pseudoRegister(item.owner);
+    for (const ex of item.method.exceptions) {
+      if (ex.catchType !== 0) {
+        const cn = cpClassName(cf, ex.catchType);
+        pseudoRegister(cn);
+        reachableClasses.add(cn);
+      }
+    }
+    for (const bn of BUILTIN_EXCEPTIONS) pseudoRegister(bn);
 
     const enqueueLocal = (e: MethodEntry | null, ctxStr: string) => {
       if (!e) { addReason(where, ctxStr); return; }
@@ -1098,10 +1367,22 @@ export function assessTranslation(
 }
 
 export function classifyCtor(owner: string, desc: string): CallPlan {
+  if (isThrowableFamily(owner)) {
+    if (desc === "()V" || desc === "(Ljava/lang/Throwable;)V") return { type: "noop" };
+    if (desc === "(Ljava/lang/String;)V") return { type: "host", importName: "excInitMsg" };
+    if (desc === "(Ljava/lang/String;Ljava/lang/Throwable;)V") return { type: "host", importName: "excInitMsg2" };
+    return { type: "unsupported", reason: `Throwable constructor ${owner.replace(/\//g, ".")}${desc} is not supported` };
+  }
   switch (`${owner}#<init>${desc}`) {
     case "java/lang/Object#<init>()V": return { type: "noop" };
     case "java/lang/String#<init>()V": return { type: "noop" };
     case "java/lang/String#<init>(Ljava/lang/String;)V": return { type: "host", importName: "strInit" };
+    case "java/lang/String#<init>([C)V": return { type: "host", importName: "strInitCharArray" };
+    case "java/lang/String#<init>([B)V": return { type: "host", importName: "strInitByteArray" };
+    case "java/lang/StringBuilder#<init>([C)V": return { type: "host", importName: "sbInitCharArray" };
+    case "java/lang/StringBuffer#<init>([C)V": return { type: "host", importName: "sbInitCharArray" };
+    case "java/lang/StringBuilder#<init>(I)V": return { type: "noop" };
+    case "java/lang/StringBuffer#<init>(I)V": return { type: "noop" };
     case "java/lang/StringBuilder#<init>()V": return { type: "noop" };
     case "java/lang/StringBuffer#<init>()V": return { type: "noop" };
     case "java/lang/StringBuilder#<init>(Ljava/lang/String;)V": return { type: "host", importName: "sbInitStr" };
@@ -1220,6 +1501,9 @@ export function basicBlocks(method: ClassMethod): { blocks: BlockInfo[]; blockIn
     if (ins.name === "tableswitch" || ins.name === "lookupswitch") for (const s of switchTargets(ins)) leaders.add(s);
     if (terminators.has(ins.name)) leaders.add(ins.offset + ins.length);
   }
+  // Exception ranges/handlers are block boundaries so no block straddles a
+  // protected range (landing pads match handlers by block start).
+  for (const ex of method.exceptions) { leaders.add(ex.startPc); leaders.add(ex.endPc); leaders.add(ex.handlerPc); }
   const sorted = [...leaders].filter((o) => byOffset.has(o)).sort((a, b) => a - b);
   const blocks: BlockInfo[] = [];
   const blockIndexOfOffset = new Map<number, number>();
@@ -1259,6 +1543,7 @@ export class Emitter {
 
   // locals layout (helper locals after params)
   L_fp = -1; L_pc = -1; L_tmp = -1; L_tmp2 = -1; L_tmp3 = -1; L_ptr = -1; L_ptr2 = -1; L_cls = -1; L_ret = -1; L_tmpI32 = -1;
+  L_throwPc = -1; L_exc = -1;
 
   i32c(v: number) { this.b(I32_CONST); this.raw(sleb(v)); }
   i64c(v: number | bigint) { this.b(I64_CONST); this.raw(sleb(typeof v === "bigint" ? v : BigInt(v))); }
@@ -1350,6 +1635,13 @@ export function translateToWasm(
   }
   const emptyBufPtr = (stringPtrOf.get("") ?? STRINGS_BASE) + 8;
 
+  // Singleton built-in exception objects live right after the string area.
+  const excPtrOf = new Map<string, number>();
+  for (const bn of BUILTIN_EXCEPTIONS) {
+    excPtrOf.set(bn, strCursor);
+    strCursor += 16;
+  }
+
   // -- static area ----------------------------------------------------------
   const sortedClasses = [...ctx.classes.keys()].sort();
   let staticCursor = alignUp(strCursor, 8);
@@ -1406,7 +1698,7 @@ export function translateToWasm(
   const built = buildModule({
     ctx, coverage, emitter, funcIndexOf, tableIndexOf, typeIndexOf, internType, typeList,
     methodEntries, runFuncIdx, totalFuncs, importBase, entryClass, entryName, entryDesc,
-    stringPtrOf, emptyBufPtr, staticAddrOf, staticBaseOf, heapBase, stackBase, initialPages, maxPages,
+    stringPtrOf, excPtrOf, emptyBufPtr, staticAddrOf, staticBaseOf, heapBase, stackBase, initialPages, maxPages,
     classNamesById,
   });
   funcBodies.push(...built.bodies);
@@ -1447,6 +1739,7 @@ export interface BuildArgs {
   importBase: number;
   entryClass: string; entryName: string; entryDesc: string;
   stringPtrOf: Map<string, number>;
+  excPtrOf: Map<string, number>;
   emptyBufPtr: number;
   staticAddrOf: (o: string, n: string, d: string) => { addr: number; declaring: string } | null;
   staticBaseOf: Map<string, number>;
@@ -1560,6 +1853,13 @@ function buildModule(args: BuildArgs): { bytes: number[]; bodies: number[][]; wa
       img2.set(bufBytes, 12);
       segments.push([0x00, 0x41, ...sleb(ptr), 0x0b, ...uleb(img2.length), ...img2]);
     }
+    for (const [ename, ptr] of args.excPtrOf) {
+      const img3 = new Uint8Array(16);
+      const dv4 = new DataView(img3.buffer);
+      dv4.setInt32(0, classIdOf(args.ctx, ename), true);
+      dv4.setInt32(4, 0, true); // message = null
+      segments.push([0x00, 0x41, ...sleb(ptr), 0x0b, ...uleb(img3.length), ...img3]);
+    }
     // statics with ConstantValue initializers
     for (const cname of coverage.reachableClasses) {
       const cf = ctx.classes.get(cname);
@@ -1615,16 +1915,28 @@ function emitRunFunction(args: BuildArgs): number[] {
   const clinitClasses = [...coverage.reachableClasses]
     .filter((c) => ctx.classes.get(c)?.methods.some((m) => m.name === "<clinit>"))
     .sort((a, b) => (superChain(ctx, a).length - superChain(ctx, b).length) || (a < b ? -1 : 1));
+  // Uncaught-exception reporting: print the pending exception (if any) via the
+  // host and clear the cell. After a <clinit> failure, abort before main.
+  const excBytes = (abort: boolean): number[] => [
+    OP.i32_const, ...sleb(EXC_CELL), OP.i32_load, 2, 0,
+    OP.if_, 0x40,
+    OP.i32_const, ...sleb(EXC_CELL), OP.i32_load, 2, 0,
+    OP.call, ...uleb(hostImportIndex("objPrintStackTrace")),
+    OP.i32_const, ...sleb(EXC_CELL), OP.i32_const, 0, OP.i32_store, 2, 0,
+    ...(abort ? [OP.return_] : []),
+    OP.end,
+  ];
   for (const cname of clinitClasses) {
     const k = methodKey(cname, "<clinit>", "()V");
     const idx = funcIndexOf.get(k);
-    if (idx !== undefined) w([OP.call, ...uleb(idx)]);
+    if (idx !== undefined) { w([OP.call, ...uleb(idx)]); w(excBytes(true)); }
   }
   // emptyStringArray + call main
   w([OP.call, ...uleb(hostImportIndex("emptyStringArray"))]);
   const entryIdx = funcIndexOf.get(coverage.entryKey);
   if (entryIdx === undefined) throw new Error("Entry function missing");
   w([OP.call, ...uleb(entryIdx)]);
+  w(excBytes(false));
   w([OP.end]);
   const body = [...uleb(0), ...code]; // 0 local decls
   return body;

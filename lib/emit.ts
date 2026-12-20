@@ -11,7 +11,7 @@ import {
 } from "./classfile";
 import {
   OP, TRUNC_SAT, VT, uleb, alignUp, wasmTypeOf,
-  CLASS_IDS, OUT_PTR, ERR_PTR, IN_PTR, SP_CELL, HEAP_CELL,
+  CLASS_IDS, OUT_PTR, ERR_PTR, IN_PTR, SP_CELL, HEAP_CELL, EXC_CELL,
   basicBlocks, branchTarget, switchTargets, getLayout, findField,
   classIdOf, isAssignableTo, resolveMethodFrom, classifyExternalCall, classifyCtor,
   hostImportIndex, methodKey, simulateHeights, concatRecipeOf, PSEUDO_ID_MAP,
@@ -44,6 +44,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
   em.L_fp = P; em.L_pc = P + 1; em.L_tmp = P + 2; em.L_tmp2 = P + 3; em.L_tmp3 = P + 4;
   const L_tmp4 = P + 5;
   em.L_ptr = P + 6; em.L_ptr2 = P + 7; em.L_cls = P + 8; em.L_ret = P + 9; em.L_tmpI32 = P + 10;
+  em.L_throwPc = P + 11; em.L_exc = P + 12;
 
   const localsSlots = Math.max(method.maxLocals, md.paramSlots + (isInstance ? 1 : 0));
   const stackSlots = Math.max(method.maxStack, hinfo.maxHeight, 1);
@@ -70,8 +71,40 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
     em.slotAddr(S0 + slot); emitValue(); em.storeHere();
   };
   const memBytes = () => { b(OP.memory_size, 0x00); em.i32c(65536); b(OP.i32_mul); };
+  // ---- exception plumbing ---------------------------------------------------
+  // Each block body is wrapped in a $pad block. Trap sites and athrow store
+  // the exception pointer in EXC_CELL, record L_throwPc, and br to $pad; the
+  // pad code emitted after each body dispatches to a matching handler or
+  // propagates (returns with EXC_CELL set for the caller to pick up).
+  let curIns = 0;
+  const excPtr = (name: string) => {
+    const ptr = args.excPtrOf.get(name);
+    if (ptr === undefined) throw new Error(`Builtin exception ${name} not materialized`);
+    return ptr;
+  };
+  const setExcCell = (name: string) => {
+    em.i32c(EXC_CELL); em.i32c(excPtr(name)); b(OP.i32_store, 2, 0);
+    em.i32c(curIns); em.localSet(em.L_throwPc);
+  };
+  // Raise a fabricated built-in exception and branch to $pad.
+  // brDepth depends on blocks open at the call site (documented per site).
+  const raiseBuiltin = (name: string, brDepth: number) => {
+    setExcCell(name);
+    b(OP.br); raw(uleb(brDepth));
+  };
+  const markThrowPc = (off: number) => {
+    if (method.exceptions.length) { em.i32c(off); em.localSet(em.L_throwPc); }
+  };
+  // After a wasm-to-wasm call: if the callee left a pending exception, go to $pad.
+  const checkExc = () => {
+    em.i32c(EXC_CELL); b(OP.i32_load, 2, 0);
+    b(OP.if_, 0x40); b(OP.br, 1); b(OP.end); // if=0, $pad=1
+  };
+
   const trapIfEqz = (localIdx: number) => {
-    em.localGet(localIdx); b(OP.i32_eqz); b(OP.if_, 0x40); b(OP.unreachable); b(OP.end); // trap if null
+    em.localGet(localIdx); b(OP.i32_eqz); b(OP.if_, 0x40);
+    raiseBuiltin("java/lang/NullPointerException", 1); // if=0, $pad=1
+    b(OP.end); // trap if null
   };
   const ensureEnd = (forStack: boolean) => {
     if (forStack) {
@@ -106,7 +139,9 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
     b(OP.block, 0x40);
     em.localGet(em.L_tmpI32);
     em.localGet(em.L_ptr); em.i32c(4); b(OP.i32_add); b(OP.i32_load, 2, 0);
-    b(OP.i32_lt_u); b(OP.br_if, 0); b(OP.unreachable); b(OP.end); // exit trap block when in bounds
+    b(OP.i32_lt_u); b(OP.br_if, 0);
+    raiseBuiltin("java/lang/ArrayIndexOutOfBoundsException", 1); // trap block=0, $pad=1
+    b(OP.end); // exit trap block when in bounds
   };
   const elemAddr = (elemSize: number) => {
     em.localGet(em.L_ptr);
@@ -235,6 +270,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
       }
       case "stringIsEmpty": loadI32(firstSlot); b(OP.i32_load, 2, 4); b(OP.i32_load, 2, 0); b(OP.i32_eqz); break;
       case "sbLength": loadI32(firstSlot); b(OP.i32_load, 2, 8); break;
+      case "excMessage": loadI32(firstSlot); b(OP.i32_load, 2, 4); break;
       case "unboxI32": loadI32(firstSlot); b(OP.i32_load, 2, 8); break;
       case "unboxI64": loadI32(firstSlot); b(OP.i64_load, 3, 8); break;
       case "unboxF32": loadI32(firstSlot); b(OP.f32_load, 2, 8); break;
@@ -446,6 +482,49 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
     });
   };
 
+  // Landing pad emitted after each block body (reached only via br to $pad):
+  // if a pending exception exists, dispatch to the first matching handler for
+  // this block's protected range, else restore EXC_CELL and propagate by
+  // returning (callers check EXC_CELL after the call).
+  const emitPadCode = (bi: number) => {
+    const block = blocks[bi];
+    const hs = method.exceptions.filter((ex) => ex.startPc <= block.start && block.start < ex.endPc);
+    const loopDepth = N - 1 - bi; // depth of $loop from pad-code level
+    em.i32c(EXC_CELL); b(OP.i32_load, 2, 0); em.localSet(em.L_exc);
+    em.localGet(em.L_exc); b(OP.i32_eqz); b(OP.if_, 0x40);
+    b(OP.else_);
+    em.i32c(EXC_CELL); em.i32c(0); b(OP.i32_store, 2, 0); // clear while matching
+    for (const hex of hs) {
+      if (hex.catchType === 0) {
+        em.i32c(1);
+      } else {
+        const targetName = cpClassName(cf, hex.catchType);
+        const ids = idsAssignableTo(targetName);
+        if (ids.length === 0) continue;
+        let first = true;
+        for (const id of ids) {
+          em.localGet(em.L_exc); b(OP.i32_load, 2, 0); em.i32c(id); b(OP.i32_eq);
+          if (!first) b(OP.i32_or);
+          first = false;
+        }
+      }
+      b(OP.if_, 0x40); // cond-if
+      slotAddrS(0); em.localGet(em.L_exc); b(OP.i64_extend_i32_u); em.storeHere();
+      em.i32c(blockOf(hex.handlerPc)); em.localSet(em.L_pc);
+      b(OP.br); raw(uleb(loopDepth + 2)); // cond-if=0, else-if=1, loop at +2
+      b(OP.end);
+    }
+    // No handler in this method: put the exception back and propagate.
+    em.i32c(EXC_CELL); em.localGet(em.L_exc); b(OP.i32_store, 2, 0);
+    em.i32c(SP_CELL); em.localGet(em.L_fp); b(OP.i32_store, 2, 0);
+    if (md.returns.kind === "long") em.i64c(0);
+    else if (md.returns.kind === "float") em.f32c(0);
+    else if (md.returns.kind === "double") em.f64c(0);
+    else em.i32c(0);
+    b(OP.return_);
+    b(OP.end); // else-if
+  };
+
   // ---- skeleton -------------------------------------------------------------
   b(OP.block, 0x40);
   b(OP.loop, 0x40);
@@ -470,8 +549,9 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
 
   for (let bi = 0; bi < N; bi++) {
     b(OP.end); // close case block $c{bi}; bodies of earlier cases sit outside it
+    b(OP.block, 0x40); // $pad for this block (traps/athrow br here)
     const block = blocks[bi];
-    const headDepthBase = N - 1 - bi;
+    const headDepthBase = N - bi; // +1 for $pad vs. pad-code level
     let nest = 0;
     const brHead = () => { b(OP.br); raw(uleb(headDepthBase + nest)); };
     const setPcBrHead = (targetOff: number) => { em.i32c(blockOf(targetOff)); em.localSet(em.L_pc); brHead(); };
@@ -486,8 +566,13 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
     };
     const S = { h: hInOf(block.start) };
     const h = () => S.h;
+    // Backstop: a callee may have left a pending exception that an inline
+    // check missed (e.g. via invokedynamic's toString dispatch).
+    em.i32c(EXC_CELL); b(OP.i32_load, 2, 0);
+    b(OP.if_, 0x40); b(OP.br, 1); b(OP.end); // if=0, $pad=1
 
     for (const ins of block.instrs) {
+      curIns = ins.offset;
       const ops = ins.operands;
       const nm = ins.name;
       switch (nm) {
@@ -563,14 +648,51 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
         case "dup2_x1": shuffle(h(), [0, 1, 2], [1, 2, 0, 1, 2]); S.h += 2; break;
         case "dup2_x2": shuffle(h(), [0, 1, 2, 3], [2, 3, 0, 1, 2, 3]); S.h += 2; break;
         case "swap": shuffle(h(), [0, 1], [1, 0]); break;
-        case "iadd": case "isub": case "imul": case "idiv": case "irem":
+        case "idiv": case "irem": {
+          // /0 -> ArithmeticException; INT_MIN/-1 wraps (Java) instead of trapping
+          b(OP.block, 0x40);
+          loadI32(h() - 1); b(OP.i32_eqz); b(OP.if_, 0x40);
+          raiseBuiltin("java/lang/ArithmeticException", 2); // if=0, block=1, $pad=2
+          b(OP.end); b(OP.end);
+          b(OP.block, 0x40); // $ovf
+          loadI32(h() - 1); em.i32c(-1); b(OP.i32_eq);
+          loadI32(h() - 2); em.i32c(-2147483648); b(OP.i32_eq);
+          b(OP.i32_and); b(OP.if_, 0x40);
+          slotAddrS(h() - 2); em.i32c(nm === "idiv" ? -2147483648 : 0); b(OP.i64_extend_i32_s); em.storeHere();
+          b(OP.br, 1); // -> $ovf
+          b(OP.end);
+          slotAddrS(h() - 2); loadI32(h() - 2); loadI32(h() - 1);
+          b(nm === "idiv" ? OP.i32_div_s : OP.i32_rem_s);
+          b(OP.i64_extend_i32_s); em.storeHere();
+          b(OP.end);
+          S.h--; break;
+        }
+        case "iadd": case "isub": case "imul":
         case "ishl": case "ishr": case "iushr": case "iand": case "ior": case "ixor": {
-          const m: Record<string, number> = { iadd: OP.i32_add, isub: OP.i32_sub, imul: OP.i32_mul, idiv: OP.i32_div_s, irem: OP.i32_rem_s, ishl: OP.i32_shl, ishr: OP.i32_shr_s, iushr: OP.i32_shr_u, iand: OP.i32_and, ior: OP.i32_or, ixor: OP.i32_xor };
+          const m: Record<string, number> = { iadd: OP.i32_add, isub: OP.i32_sub, imul: OP.i32_mul, ishl: OP.i32_shl, ishr: OP.i32_shr_s, iushr: OP.i32_shr_u, iand: OP.i32_and, ior: OP.i32_or, ixor: OP.i32_xor };
           slotAddrS(h() - 2); loadI32(h() - 2); loadI32(h() - 1); b(m[nm]); b(OP.i64_extend_i32_s); em.storeHere(); S.h--; break;
         }
-        case "ladd": case "lsub": case "lmul": case "ldiv": case "lrem":
+        case "ldiv": case "lrem": {
+          b(OP.block, 0x40);
+          loadI64(h() - 1); b(OP.i64_eqz); b(OP.if_, 0x40);
+          raiseBuiltin("java/lang/ArithmeticException", 2); // if=0, block=1, $pad=2
+          b(OP.end); b(OP.end);
+          b(OP.block, 0x40); // $ovf
+          loadI64(h() - 1); em.i64c(-1n); b(OP.i64_eq);
+          loadI64(h() - 2); em.i64c(-9223372036854775808n); b(OP.i64_eq);
+          b(OP.i32_and); b(OP.if_, 0x40);
+          slotAddrS(h() - 2); em.i64c(nm === "ldiv" ? -9223372036854775808n : 0n); em.storeHere();
+          b(OP.br, 1); // -> $ovf
+          b(OP.end);
+          slotAddrS(h() - 2); loadI64(h() - 2); loadI64(h() - 1);
+          b(nm === "ldiv" ? OP.i64_div_s : OP.i64_rem_s);
+          em.storeHere();
+          b(OP.end);
+          S.h--; break;
+        }
+        case "ladd": case "lsub": case "lmul":
         case "lshl": case "lshr": case "lushr": case "land": case "lor": case "lxor": {
-          const m: Record<string, number> = { ladd: OP.i64_add, lsub: OP.i64_sub, lmul: OP.i64_mul, ldiv: OP.i64_div_s, lrem: OP.i64_rem_s, lshl: OP.i64_shl, lshr: OP.i64_shr_s, lushr: OP.i64_shr_u, land: OP.i64_and, lor: OP.i64_or, lxor: OP.i64_xor };
+          const m: Record<string, number> = { ladd: OP.i64_add, lsub: OP.i64_sub, lmul: OP.i64_mul, lshl: OP.i64_shl, lshr: OP.i64_shr_s, lushr: OP.i64_shr_u, land: OP.i64_and, lor: OP.i64_or, lxor: OP.i64_xor };
           slotAddrS(h() - 2); loadI64(h() - 2); loadI64(h() - 1); b(m[nm]); em.storeHere(); S.h--; break;
         }
         case "fadd": case "fsub": case "fmul": case "fdiv": {
@@ -761,7 +883,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
           if (elemSize === undefined) throw new Error(`Bad newarray typecode ${tc}`);
           loadI32(h() - 1); em.localSet(em.L_tmpI32);
           // negative length -> trap
-          b(OP.block, 0x40); em.localGet(em.L_tmpI32); em.i32c(0); b(OP.i32_ge_s); b(OP.br_if, 0); b(OP.unreachable); b(OP.end);
+          b(OP.block, 0x40); em.localGet(em.L_tmpI32); em.i32c(0); b(OP.i32_ge_s); b(OP.br_if, 0); raiseBuiltin("java/lang/NegativeArraySizeException", 1); b(OP.end);
           alloc(() => {
             em.i32c(12); em.localGet(em.L_tmpI32); em.i32c(elemSize); b(OP.i32_mul); b(OP.i32_add);
           }, CLASS_IDS.ARRAY);
@@ -774,7 +896,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
           const target = cpClassName(cf, u2At(ops, 0));
           const elemId = target.startsWith("[") ? CLASS_IDS.ARRAY : classIdOf(ctx, target);
           loadI32(h() - 1); em.localSet(em.L_tmpI32);
-          b(OP.block, 0x40); em.localGet(em.L_tmpI32); em.i32c(0); b(OP.i32_ge_s); b(OP.br_if, 0); b(OP.unreachable); b(OP.end);
+          b(OP.block, 0x40); em.localGet(em.L_tmpI32); em.i32c(0); b(OP.i32_ge_s); b(OP.br_if, 0); raiseBuiltin("java/lang/NegativeArraySizeException", 1); b(OP.end);
           alloc(() => {
             em.i32c(12); em.localGet(em.L_tmpI32); em.i32c(4); b(OP.i32_mul); b(OP.i32_add);
           }, CLASS_IDS.ARRAY);
@@ -862,7 +984,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
           em.localGet(em.L_ptr); b(OP.i32_eqz); b(OP.br_if, 0);
           emitClassCheck(target);
           b(OP.br_if, 0);
-          b(OP.unreachable);
+          raiseBuiltin("java/lang/ClassCastException", 1); // trap block=0, $pad=1
           b(OP.end);
           break;
         }
@@ -883,7 +1005,9 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
               S.h = resultSlot;
               break;
             }
+            markThrowPc(ins.offset);
             emitDispatchImpl(ref.owner, ref.name, ref.descriptor, resultSlot, callMd, "slot");
+            checkExc();
             S.h = resultSlot + pushes;
             break;
           }
@@ -896,7 +1020,9 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
               loadArgsIntoStack(resultSlot + 1, callMd.params);
               const idx = args.funcIndexOf.get(methodKey(ref.owner, "<init>", ref.descriptor));
               if (idx === undefined) throw new Error("ctor func missing");
+              markThrowPc(ins.offset);
               b(OP.call); raw(uleb(idx));
+              checkExc();
               finishStore(callMd.returns);
               S.h = resultSlot + pushes;
               break;
@@ -920,7 +1046,9 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
             loadArgsIntoStack(resultSlot + 1, callMd.params);
             const idx = args.funcIndexOf.get(impl.key);
             if (idx === undefined) throw new Error("special func missing");
+            markThrowPc(ins.offset);
             b(OP.call); raw(uleb(idx));
+            checkExc();
             finishStore(callMd.returns);
             S.h = resultSlot + pushes;
             break;
@@ -933,7 +1061,9 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
               loadArgsIntoStack(resultSlot, callMd.params);
               const idx = args.funcIndexOf.get(local.key);
               if (idx === undefined) throw new Error(`static func missing ${local.key}`);
+              markThrowPc(ins.offset);
               b(OP.call); raw(uleb(idx));
+              checkExc();
               finishStore(callMd.returns);
               S.h = resultSlot + pushes;
               break;
@@ -959,6 +1089,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
           break;
         }
         case "invokedynamic": {
+          markThrowPc(ins.offset);
           const idx = u2At(ops, 0);
           const e = cf.cp[idx];
           if (!e || e.tag !== 18) throw new Error("Bad invokedynamic");
@@ -1015,6 +1146,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
             if (pi < nargs) emitArgAsString(pi);
           }
           if (!started) { em.i32c(args.stringPtrOf.get("") ?? 1024); em.localSet(em.L_ptr); }
+          checkExc();
           pushVal(argBase, () => { em.localGet(em.L_ptr); b(OP.i64_extend_i32_u); });
           S.h = argBase + 1;
           break;
@@ -1031,7 +1163,17 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
           b(OP.return_);
           break;
         }
-        case "athrow": case "monitorenter": case "monitorexit": case "jsr": case "jsr_w": case "ret":
+        case "athrow": {
+          loadI32(h() - 1); em.localSet(em.L_exc);
+          em.localGet(em.L_exc); b(OP.if_, 0x40);
+          em.i32c(EXC_CELL); em.localGet(em.L_exc); b(OP.i32_store, 2, 0);
+          em.i32c(ins.offset); em.localSet(em.L_throwPc);
+          b(OP.br, 1); // if=0, $pad=1
+          b(OP.end);
+          raiseBuiltin("java/lang/NullPointerException", 0); // $pad=0 at body level
+          break;
+        }
+        case "monitorenter": case "monitorexit": case "jsr": case "jsr_w": case "ret":
           throw new Error(`Instruction ${nm} unexpectedly reached emitter (coverage should have blocked)`);
         default:
           throw new Error(`Unhandled instruction ${nm} in ${entry.key}`);
@@ -1041,6 +1183,8 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
     const last = block.instrs[block.instrs.length - 1];
     const isTerminator = last && ["goto", "goto_w", "ifeq", "ifne", "iflt", "ifge", "ifgt", "ifle", "if_icmpeq", "if_icmpne", "if_icmplt", "if_icmpge", "if_icmpgt", "if_icmple", "if_acmpeq", "if_acmpne", "ifnull", "ifnonnull", "tableswitch", "lookupswitch", "ireturn", "lreturn", "freturn", "dreturn", "areturn", "return", "athrow"].includes(last.name);
     if (!isTerminator) fallthrough();
+    b(OP.end); // $pad
+    emitPadCode(bi);
   }
 
   b(OP.end); // loop
@@ -1062,6 +1206,8 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
     [1, VT.i32], // cls
     [1, VT[retWasm]], // ret
     [1, VT.i32], // tmpI32
+    [1, VT.i32], // throwPc
+    [1, VT.i32], // exc
   ];
   const header = [...uleb(localDecls.length), ...localDecls.flatMap((d) => [...uleb(d[0]), d[1]])];
   return [...header, ...em.code.slice(0)];

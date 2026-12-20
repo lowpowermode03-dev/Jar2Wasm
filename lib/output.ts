@@ -125,7 +125,7 @@ function readmeFor(input: OutputInput): string {
   if (strategy === "B") {
     lines.push("## Known limits of the translated subset");
     lines.push("");
-    lines.push("- No exception handling (try/catch is rejected at conversion time).");
+    lines.push("- Exception handling covers try/catch/athrow over the exception-table subset; uncaught exceptions print their type/message and stop. No stack-trace frames, and host-side failures surface as JS errors.");
     lines.push("- No threads, monitors, reflection, JNI/native libraries, or file/socket IO.");
     lines.push("- Static initializers run eagerly, superclass-first, before `main`.");
     lines.push("- `Double.toString` formatting approximates the JDK algorithm.");
@@ -290,7 +290,7 @@ function migrationPlan(input: OutputInput): string {
   lines.push("## Recommended route");
   lines.push("");
   lines.push("1. Remove or replace each blocker above (usually: file/socket IO, GUI,");
-  lines.push("   reflection, try/catch-heavy control flow, native calls).");
+  lines.push("   reflection, unsupported exception flows, native calls).");
   lines.push("2. Re-run the conversion in Jar2Wasm; the coverage analysis will shrink");
   lines.push("   the blocker list until translation succeeds.");
   lines.push("3. If the application genuinely needs a full JVM (complete JDK surface),");

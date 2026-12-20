@@ -20,7 +20,7 @@ export default function DocsPage() {
       </p>
       <ol style={{ paddingLeft: 20, maxWidth: 820, margin: "0 0 14px" }}>
         <li><strong>Validate upload</strong> — non-empty, size limit.</li>
-        <li><strong>Archive security scan</strong> — central-directory parse; ZIP-Slip traversal, duplicate entries, symlinks, encryption flags, entry-count / size / compression-ratio limits. Rejected archives stop here.</li>
+        <li><strong>Archive security scan</strong> — central-directory parse; ZIP-Slip traversal, duplicate entries, symlinks, encryption flags, total-size and compression-ratio limits. Rejected archives stop here.</li>
         <li><strong>Package detection</strong> — JAR/ZIP kind, <code>MANIFEST.MF</code> Main-Class, entry-point heuristics.</li>
         <li><strong>Class-file parsing</strong> — JVM §4 parser: constant pool, members, Code attribute, BootstrapMethods; bytecode version per class.</li>
         <li><strong>Dependency &amp; resource inventory</strong> — Maven/Gradle metadata, nested archives, resources, native libs, existing WASM/HTML/JS assets.</li>
@@ -69,12 +69,15 @@ export default function DocsPage() {
         all primitive types and strings, <code>String</code> operations (concat via <code>invokedynamic</code>{" "}
         StringConcatFactory, <code>StringBuilder</code>/<code>StringBuffer</code>, boxing, parsing, equality), arrays of
         all component types, inheritance with virtual/interface dispatch, static fields, <code>instanceof/cast</code>{" "}
-        checks, full arithmetic/branch/switch opcode coverage, and <code>Math</code> helpers. Detection is precise:
+        checks, full arithmetic/branch/switch opcode coverage, <code>try/catch</code> and <code>athrow</code> over
+        the exception-table subset, and a TeaVM-inspired classlib surface (<code>Math</code>, radix parsing/formatting,
+        bit utilities, <code>Character</code> casing/classification, <code>Throwable</code> messages). Detection is precise:
         the coverage stage lists every unsupported construct with class, method and reason.
       </p>
       <p>Explicitly <strong>not</strong> supported in translation (each is a reported blocker, never a silent stub):</p>
       <ul>
-        <li>try/catch/finally exception handling and <code>athrow</code> (no exception model yet);</li>
+        <li>exception flows outside the subset: host-side failures reported as JS errors, no stack-trace frames,
+          and <code>finally</code> only as far as javac&apos;s duplicated-handler patterns (monitors remain unsupported);</li>
         <li>native methods and JNI libraries;</li>
         <li>monitorenter/monitorexit, jsr/ret, multianewarray;</li>
         <li><code>invokedynamic</code> other than string concatenation;</li>
@@ -89,7 +92,7 @@ export default function DocsPage() {
       </p>
       <ul>
         <li>max archive size {formatBytes(DEFAULT_LIMITS.maxArchiveBytes)};</li>
-        <li>max {DEFAULT_LIMITS.maxEntries.toLocaleString()} entries, {formatBytes(DEFAULT_LIMITS.maxEntryUncompressed)} per entry, {formatBytes(DEFAULT_LIMITS.maxTotalUncompressed)} total uncompressed;</li>
+        <li>{formatBytes(DEFAULT_LIMITS.maxEntryUncompressed)} per entry (entry count itself is unlimited), {formatBytes(DEFAULT_LIMITS.maxTotalUncompressed)} total uncompressed;</li>
         <li>compression-ratio limit {DEFAULT_LIMITS.maxCompressionRatio}× (archive-bomb guard);</li>
         <li>path traversal (ZIP-Slip), absolute paths, duplicate entries, symlinks and encrypted entries are rejected.</li>
       </ul>

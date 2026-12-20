@@ -116,7 +116,9 @@ export function parseCentralDirectory(bytes: Uint8Array): ZipInfo {
 // ---- Security policy --------------------------------------------------------
 
 export interface SecurityLimits {
-  maxEntries: number;
+  // NOTE: entry count is intentionally unbounded (large legitimate archives
+  // may contain very many files). Bomb protection comes from the total-size,
+  // per-entry-size and compression-ratio limits below.
   maxTotalUncompressed: number; // bytes
   maxEntryUncompressed: number; // bytes
   maxCompressionRatio: number; // uncompressed/compressed for sizeable entries
@@ -124,7 +126,6 @@ export interface SecurityLimits {
 }
 
 export const DEFAULT_LIMITS: SecurityLimits = {
-  maxEntries: 10000,
   maxTotalUncompressed: 256 * 1024 * 1024,
   maxEntryUncompressed: 128 * 1024 * 1024,
   maxCompressionRatio: 200,
@@ -164,12 +165,6 @@ export function checkArchiveSecurity(
   limits: SecurityLimits = DEFAULT_LIMITS
 ): SecurityFinding[] {
   const findings: SecurityFinding[] = [];
-  if (zip.entries.length > limits.maxEntries) {
-    findings.push({
-      severity: "error", code: "TOO_MANY_ENTRIES",
-      message: `Archive has ${zip.entries.length} entries (limit ${limits.maxEntries})`,
-    });
-  }
   if (zip.totalUncompressed > limits.maxTotalUncompressed) {
     findings.push({
       severity: "error", code: "TOTAL_SIZE_LIMIT",
