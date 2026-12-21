@@ -15,6 +15,7 @@ interface WorkerPreviewProps {
   mode: "worker";
   wasmBytes: Uint8Array;
   classNames?: string[];
+  serialMeta?: Record<string, unknown>;
   title?: string;
   /** Start the module as soon as the worker glue is ready. */
   autoRun?: boolean;
@@ -55,12 +56,12 @@ export function PreviewPanel(props: Props) {
         )}
         <button type="button" className="btn btn-sm" onClick={goFullscreen}>Fullscreen</button>
       </div>
-      {props.mode === "worker" ? <WorkerBody wasmBytes={props.wasmBytes} classNames={props.classNames} autoRun={props.autoRun} socketGateway={props.socketGateway} socketGatewayToken={props.socketGatewayToken} /> : <HtmlBody htmlDoc={props.htmlDoc} />}
+      {props.mode === "worker" ? <WorkerBody wasmBytes={props.wasmBytes} classNames={props.classNames} serialMeta={props.serialMeta} autoRun={props.autoRun} socketGateway={props.socketGateway} socketGatewayToken={props.socketGatewayToken} /> : <HtmlBody htmlDoc={props.htmlDoc} />}
     </div>
   );
 }
 
-function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway, socketGatewayToken }: { wasmBytes: Uint8Array; classNames?: string[]; autoRun?: boolean; socketGateway?: string; socketGatewayToken?: string }) {
+function WorkerBody({ wasmBytes, classNames, serialMeta, autoRun, socketGateway, socketGatewayToken }: { wasmBytes: Uint8Array; classNames?: string[]; serialMeta?: Record<string, unknown>; autoRun?: boolean; socketGateway?: string; socketGatewayToken?: string }) {
   const workerRef = useRef<Worker | null>(null);
   const consoleRef = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<ConsoleLine[]>([]);
@@ -73,6 +74,8 @@ function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway, socketGatew
   wasmRef.current = wasmBytes;
   const classNamesRef = useRef(classNames);
   classNamesRef.current = classNames;
+  const serialMetaRef = useRef(serialMeta);
+  serialMetaRef.current = serialMeta;
 
   useEffect(() => {
     const blob = new Blob([RUNTIME_JS_SOURCE + "\n" + PREVIEW_WORKER_GLUE], { type: "text/javascript" });
@@ -133,7 +136,7 @@ function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway, socketGatew
       setStatus("error");
       setLines((prev) => [...prev, { text: `[worker error] ${e.message}`, isErr: true }]);
     };
-    worker.postMessage({ type: "run", wasm: wasmRef.current, classNames: classNamesRef.current ?? [], socketGateway: socketGateway ?? "", socketGatewayToken: socketGatewayToken ?? "" });
+    worker.postMessage({ type: "run", wasm: wasmRef.current, classNames: classNamesRef.current ?? [], serialMeta: serialMetaRef.current ?? {}, socketGateway: socketGateway ?? "", socketGatewayToken: socketGatewayToken ?? "" });
   };
 
   return (

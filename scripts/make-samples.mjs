@@ -1491,7 +1491,7 @@ public class Main {
 }
 
 // ---- 21. besteffort.jar (unsupported calls become labeled stubs; major 49) ----
-// Strict coverage refuses this class (java.awt.Robot ctor and
+// Strict coverage refuses this class (java.awt.Frame ctor and
 // java.nio.file.Files.readAllBytes are not implemented). Best-effort mode
 // converts anyway: each unsupported callsite throws
 // UnsupportedOperationException with a labeled message, caught here.
@@ -1502,10 +1502,10 @@ public class Main {
   const astore = (i) => { a.op(0x4b + i); };
   const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
   const exTable = [];
-  // try { new java.awt.Robot(); } catch (UnsupportedOperationException e) { println("caught-stub"); println(e.getMessage()); }
+  // try { new java.awt.Frame(); } catch (UnsupportedOperationException e) { println("caught-stub"); println(e.getMessage()); }
   const t1 = a.at();
-  o.newObj("java/awt/Robot"); a.op(0x59);
-  invokeS("java/awt/Robot", "<init>", "()V");
+  o.newObj("java/awt/Frame"); a.op(0x59);
+  invokeS("java/awt/Frame", "<init>", "()V");
   a.op(0x57); // pop the (never actually constructed) reference
   a.branch(0xa7, "beAfter1");
   const h1 = a.at();
@@ -1548,4 +1548,325 @@ public class Main {
   const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0008, code: a.build(), maxStack: 2, maxLocals: 1 };
   const cls = buildClass({ cp, name: "EntryAlpha", major: 49, methods: [main, defaultCtor(cp, "EntryAlpha")] });
   write("entryfallback.jar", jar({ "EntryAlpha.class": cls }, "EntryAlpha"));
+}
+
+// ---- 23. guisubset.jar (headless AWT/Swing subset; major 49) -----------------
+// Oracle-safe subset: output must match a real JVM exactly (no display, no
+// dialogs that would throw HeadlessException). MouseInfo/PointerInfo/Robot/
+// JOptionPane dialogs live in headless.jar instead.
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const aload = (i) => { a.op(0x2a + i); };
+  const astore = (i) => { a.op(0x4b + i); };
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const invokeV = (own, n, d) => o.invokeVirtual(own, n, d);
+  const printStr = (s) => { o.getstaticOut(); o.ldcString(s); o.printlnString(); };
+  const printInt = () => o.invokeVirtual("java/io/PrintStream", "println", "(I)V");
+  const printBool = () => o.invokeVirtual("java/io/PrintStream", "println", "(Z)V");
+  const printObj = () => o.invokeVirtual("java/io/PrintStream", "println", "(Ljava/lang/Object;)V");
+  const printDbl = () => o.invokeVirtual("java/io/PrintStream", "println", "(D)V");
+  const CLS = "GuiSubsetDemo";
+  // --- BufferedImage: set/get RGB ---
+  o.newObj("java/awt/image/BufferedImage"); a.op(0x59);
+  a.op(0x07); a.op(0x06); a.op(0x05); // iconst_4, iconst_3, iconst_2 (TYPE_INT_ARGB)
+  invokeS("java/awt/image/BufferedImage", "<init>", "(III)V"); astore(1);
+  aload(1); a.op(0x04); a.op(0x04); o.ldcInt(0xff112233);
+  invokeV("java/awt/image/BufferedImage", "setRGB", "(III)V");
+  o.getstaticOut(); aload(1); a.op(0x04); a.op(0x04);
+  invokeV("java/awt/image/BufferedImage", "getRGB", "(II)I");
+  o.ldcInt(0xffffff); a.op(0x7e); printInt(); // iand -> 0x112233
+  o.getstaticOut(); aload(1); invokeV("java/awt/image/BufferedImage", "getWidth", "()I"); printInt();
+  o.getstaticOut(); aload(1); invokeV("java/awt/image/BufferedImage", "getHeight", "()I"); printInt();
+  // --- Graphics drawing into the image ---
+  aload(1); invokeV("java/awt/image/BufferedImage", "createGraphics", "()Ljava/awt/Graphics2D;"); astore(2);
+  aload(2); o.newObj("java/awt/Color"); a.op(0x59); a.op(0x11, 0, 255); a.op(0x03); a.op(0x03);
+  invokeS("java/awt/Color", "<init>", "(III)V");
+  invokeV("java/awt/Graphics", "setColor", "(Ljava/awt/Color;)V");
+  aload(2); a.op(0x03); a.op(0x03); a.op(0x05); a.op(0x05);
+  invokeV("java/awt/Graphics", "fillRect", "(IIII)V");
+  aload(2); a.op(0x03); a.op(0x05); a.op(0x06); a.op(0x05);
+  invokeV("java/awt/Graphics", "drawLine", "(IIII)V");
+  o.getstaticOut(); aload(1); a.op(0x03); a.op(0x03);
+  invokeV("java/awt/image/BufferedImage", "getRGB", "(II)I");
+  o.ldcInt(0xffffff); a.op(0x7e); printInt(); // 0xff0000
+  o.getstaticOut(); aload(1); a.op(0x06); a.op(0x05);
+  invokeV("java/awt/image/BufferedImage", "getRGB", "(II)I");
+  o.ldcInt(0xffffff); a.op(0x7e); printInt(); // line end, also red
+  aload(2); invokeV("java/awt/Graphics", "dispose", "()V");
+  // --- Canvas component state ---
+  o.newObj("java/awt/Canvas"); a.op(0x59); invokeS("java/awt/Canvas", "<init>", "()V"); astore(3);
+  aload(3); a.op(0x10, 10); a.op(0x10, 20);
+  invokeV("java/awt/Component", "setSize", "(II)V");
+  o.getstaticOut(); aload(3); invokeV("java/awt/Component", "getWidth", "()I"); printInt();
+  o.getstaticOut(); aload(3); invokeV("java/awt/Component", "getHeight", "()I"); printInt();
+  aload(3); o.newObj("java/awt/Color"); a.op(0x59); a.op(0x03); a.op(0x11, 0, 255); a.op(0x03);
+  invokeS("java/awt/Color", "<init>", "(III)V");
+  invokeV("java/awt/Component", "setBackground", "(Ljava/awt/Color;)V");
+  o.getstaticOut(); aload(3); invokeV("java/awt/Component", "getBackground", "()Ljava/awt/Color;");
+  invokeV("java/awt/Color", "getGreen", "()I"); printInt();
+  // --- Color values ---
+  o.newObj("java/awt/Color"); a.op(0x59); a.op(0x11, 0, 255); a.op(0x03); a.op(0x03);
+  invokeS("java/awt/Color", "<init>", "(III)V"); astore(1);
+  o.getstaticOut(); aload(1); invokeV("java/awt/Color", "getRed", "()I"); printInt();
+  o.getstaticOut(); aload(1);
+  o.newObj("java/awt/Color"); a.op(0x59); a.op(0x11, 0, 255); a.op(0x03); a.op(0x03);
+  invokeS("java/awt/Color", "<init>", "(III)V");
+  invokeV("java/awt/Color", "equals", "(Ljava/lang/Object;)Z"); printBool();
+  o.getstaticOut(); o.ldcString("#0000FF");
+  o.invokeStatic("java/awt/Color", "decode", "(Ljava/lang/String;)Ljava/awt/Color;");
+  invokeV("java/awt/Color", "getBlue", "()I"); printInt();
+  // --- Rectangle ---
+  o.newObj("java/awt/Rectangle"); a.op(0x59); a.op(0x04); a.op(0x05); a.op(0x06); a.op(0x07);
+  invokeS("java/awt/Rectangle", "<init>", "(IIII)V"); astore(2);
+  o.getstaticOut(); aload(2); o.getfield("java/awt/Rectangle", "width", "I"); printInt();
+  o.getstaticOut(); aload(2); a.op(0x05); a.op(0x06);
+  invokeV("java/awt/Rectangle", "contains", "(II)Z"); printBool();
+  o.getstaticOut(); aload(2); invokeV("java/awt/Rectangle", "toString", "()Ljava/lang/String;"); o.printlnString();
+  // --- Insets ---
+  o.newObj("java/awt/Insets"); a.op(0x59); a.op(0x04); a.op(0x05); a.op(0x06); a.op(0x07);
+  invokeS("java/awt/Insets", "<init>", "(IIII)V"); astore(3);
+  o.getstaticOut(); aload(3); o.getfield("java/awt/Insets", "top", "I"); printInt();
+  o.getstaticOut(); aload(3); invokeV("java/awt/Insets", "toString", "()Ljava/lang/String;"); o.printlnString();
+  // --- AffineTransform ---
+  o.newObj("java/awt/geom/AffineTransform"); a.op(0x59);
+  invokeS("java/awt/geom/AffineTransform", "<init>", "()V"); astore(1);
+  aload(1); o.ldcDouble(2.0); o.ldcDouble(3.0);
+  invokeV("java/awt/geom/AffineTransform", "translate", "(DD)V");
+  o.getstaticOut(); aload(1); invokeV("java/awt/geom/AffineTransform", "getTranslateX", "()D"); printDbl();
+  aload(1); o.ldcDouble(2.0); o.ldcDouble(3.0);
+  invokeV("java/awt/geom/AffineTransform", "scale", "(DD)V");
+  o.getstaticOut(); aload(1); invokeV("java/awt/geom/AffineTransform", "getScaleX", "()D"); printDbl();
+  o.getstaticOut(); aload(1); invokeV("java/awt/geom/AffineTransform", "getDeterminant", "()D"); printDbl();
+  // --- BorderLayout constants + gaps ---
+  o.getstaticOut(); a.op(0xb2, ...U2(cp.fieldref("java/awt/BorderLayout", "NORTH", "Ljava/lang/String;"))); o.printlnString();
+  o.getstaticOut(); a.op(0xb2, ...U2(cp.fieldref("java/awt/BorderLayout", "CENTER", "Ljava/lang/String;"))); o.printlnString();
+  o.newObj("java/awt/BorderLayout"); a.op(0x59); a.op(0x08); a.op(0x10, 7);
+  invokeS("java/awt/BorderLayout", "<init>", "(II)V"); astore(2);
+  o.getstaticOut(); aload(2); invokeV("java/awt/BorderLayout", "getHgap", "()I"); printInt();
+  o.getstaticOut(); aload(2); invokeV("java/awt/BorderLayout", "getVgap", "()I"); printInt();
+  // --- JOptionPane constants ---
+  o.getstaticOut(); a.op(0xb2, ...U2(cp.fieldref("javax/swing/JOptionPane", "YES_NO_OPTION", "I"))); printInt();
+  // --- JFileChooser + FileNameExtensionFilter ---
+  o.newObj("javax/swing/JFileChooser"); a.op(0x59); invokeS("javax/swing/JFileChooser", "<init>", "()V"); astore(3);
+  o.getstaticOut(); aload(3); invokeV("javax/swing/JFileChooser", "getSelectedFile", "()Ljava/io/File;"); printObj();
+  aload(3); o.newObj("java/io/File"); a.op(0x59); o.ldcString("x.txt");
+  invokeS("java/io/File", "<init>", "(Ljava/lang/String;)V");
+  invokeV("javax/swing/JFileChooser", "setSelectedFile", "(Ljava/io/File;)V");
+  o.getstaticOut(); aload(3); invokeV("javax/swing/JFileChooser", "getSelectedFile", "()Ljava/io/File;");
+  invokeV("java/io/File", "getName", "()Ljava/lang/String;"); o.printlnString();
+  o.newObj("javax/swing/filechooser/FileNameExtensionFilter"); a.op(0x59);
+  o.ldcString("Text files"); a.op(0x04); a.op(0xbd, ...U2(cp.clazz("java/lang/String")));
+  a.op(0x59); a.op(0x03); o.ldcString("txt"); a.op(0x53);
+  invokeS("javax/swing/filechooser/FileNameExtensionFilter", "<init>", "(Ljava/lang/String;[Ljava/lang/String;)V"); astore(1);
+  o.getstaticOut(); aload(1); o.newObj("java/io/File"); a.op(0x59); o.ldcString("a.txt");
+  invokeS("java/io/File", "<init>", "(Ljava/lang/String;)V");
+  invokeV("javax/swing/filechooser/FileNameExtensionFilter", "accept", "(Ljava/io/File;)Z"); printBool();
+  o.getstaticOut(); aload(1); o.newObj("java/io/File"); a.op(0x59); o.ldcString("a.md");
+  invokeS("java/io/File", "<init>", "(Ljava/lang/String;)V");
+  invokeV("javax/swing/filechooser/FileNameExtensionFilter", "accept", "(Ljava/io/File;)Z"); printBool();
+  o.getstaticOut(); aload(1); invokeV("javax/swing/filechooser/FileNameExtensionFilter", "getDescription", "()Ljava/lang/String;"); o.printlnString();
+  // --- UIManager store (static methods) ---
+  o.getstaticOut(); o.ldcString("k1"); o.ldcString("v1");
+  o.invokeStatic("javax/swing/UIManager", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"); printObj();
+  o.getstaticOut(); o.ldcString("k1");
+  o.invokeStatic("javax/swing/UIManager", "get", "(Ljava/lang/Object;)Ljava/lang/Object;"); printObj();
+  o.getstaticOut(); o.ldcString("k2"); a.op(0x10, 0x2a);
+  o.invokeStatic("java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;");
+  o.invokeStatic("javax/swing/UIManager", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"); a.op(0x57);
+  o.getstaticOut(); o.ldcString("k2");
+  o.invokeStatic("javax/swing/UIManager", "get", "(Ljava/lang/Object;)Ljava/lang/Object;"); printObj();
+  printStr("gui-done");
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 8, maxLocals: 4 };
+  const cls = buildClass({ cp, name: CLS, major: 49, methods: [main, defaultCtor(cp, CLS)] });
+  write("guisubset.jar", jar({ [`${CLS}.class`]: cls }, CLS));
+}
+
+// ---- 24. serdemo.jar (Java serialization subset; major 49) -------------------
+// Plain data class round-trip through real AC ED stream bytes, plus a raw
+// writeInt/readInt pair. Output must match a real JVM (values + stream size).
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const aload = (i) => { a.op(0x2a + i); };
+  const astore = (i) => { a.op(0x4b + i); };
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const invokeV = (own, n, d) => o.invokeVirtual(own, n, d);
+  const printInt = () => o.invokeVirtual("java/io/PrintStream", "println", "(I)V");
+  const printLong = () => o.invokeVirtual("java/io/PrintStream", "println", "(J)V");
+  const printDbl = () => o.invokeVirtual("java/io/PrintStream", "println", "(D)V");
+  const CLS = "SerDemo";
+  const PT = "SerPoint";
+  // BAOS slot1, OOS slot2, point slot3
+  o.newObj("java/io/ByteArrayOutputStream"); a.op(0x59);
+  invokeS("java/io/ByteArrayOutputStream", "<init>", "()V"); astore(1);
+  o.newObj("java/io/ObjectOutputStream"); a.op(0x59); aload(1);
+  invokeS("java/io/ObjectOutputStream", "<init>", "(Ljava/io/OutputStream;)V"); astore(2);
+  o.newObj(PT); a.op(0x59); invokeS(PT, "<init>", "()V"); astore(3);
+  aload(3); a.op(0x10, 42); o.putfield(PT, "x", "I");
+  aload(3); o.ldcString("hello"); o.putfield(PT, "name", "Ljava/lang/String;");
+  aload(3); o.ldcLong(1234567890123n); o.putfield(PT, "stamp", "J");
+  aload(3); o.ldcDouble(2.5); o.putfield(PT, "ratio", "D");
+  aload(3); a.op(0x10, 99); o.putfield(PT, "secret", "I");
+  aload(2); aload(3); invokeV("java/io/ObjectOutputStream", "writeObject", "(Ljava/lang/Object;)V");
+  aload(2); o.ldcInt(777); invokeV("java/io/ObjectOutputStream", "writeInt", "(I)V");
+  aload(2); o.ldcString("str-val"); invokeV("java/io/ObjectOutputStream", "writeObject", "(Ljava/lang/Object;)V");
+  aload(2); invokeV("java/io/ObjectOutputStream", "close", "()V");
+  o.getstaticOut(); aload(1); invokeV("java/io/ByteArrayOutputStream", "size", "()I"); printInt();
+  aload(1); invokeV("java/io/ByteArrayOutputStream", "toByteArray", "()[B"); astore(3);
+  // print first four stream bytes (AC ED 00 05)
+  for (let bi = 0; bi < 4; bi++) {
+    o.getstaticOut(); aload(3); a.op(0x03 + bi); // iconst_0..iconst_3
+    a.op(0x33); // baload
+    a.op(0x11, 0, 255); a.op(0x7e); printInt(); // iand 0xff
+  }
+  // read back: BAIS slot1, OIS slot2, point slot3
+  o.newObj("java/io/ByteArrayInputStream"); a.op(0x59); aload(3);
+  invokeS("java/io/ByteArrayInputStream", "<init>", "([B)V"); astore(1);
+  o.newObj("java/io/ObjectInputStream"); a.op(0x59); aload(1);
+  invokeS("java/io/ObjectInputStream", "<init>", "(Ljava/io/InputStream;)V"); astore(2);
+  o.getstaticOut(); aload(2); invokeV("java/io/ObjectInputStream", "readObject", "()Ljava/lang/Object;");
+  a.op(0xc0, ...U2(cp.clazz(PT))); astore(3);
+  o.getstaticOut(); aload(3); o.getfield(PT, "x", "I"); printInt();
+  o.getstaticOut(); aload(3); o.getfield(PT, "name", "Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); aload(3); o.getfield(PT, "stamp", "J"); printLong();
+  o.getstaticOut(); aload(3); o.getfield(PT, "ratio", "D"); printDbl();
+  o.getstaticOut(); aload(3); o.getfield(PT, "secret", "I"); printInt();
+  o.getstaticOut(); aload(2); invokeV("java/io/ObjectInputStream", "readInt", "()I"); printInt();
+  o.getstaticOut(); aload(2); invokeV("java/io/ObjectInputStream", "readObject", "()Ljava/lang/Object;");
+  a.op(0xc0, ...U2(cp.clazz("java/lang/String"))); o.printlnString();
+  aload(2); invokeV("java/io/ObjectInputStream", "close", "()V");
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 4, maxLocals: 4 };
+  const demo = buildClass({ cp, name: CLS, major: 49, methods: [main, defaultCtor(cp, CLS)] });
+  const ptCp = new CP();
+  const point = buildClass({
+    cp: ptCp, name: PT, major: 49, interfaces: ["java/io/Serializable"],
+    fields: [
+      { name: "x", descriptor: "I", access: 0x0001 },
+      { name: "name", descriptor: "Ljava/lang/String;", access: 0x0001 },
+      { name: "stamp", descriptor: "J", access: 0x0001 },
+      { name: "ratio", descriptor: "D", access: 0x0001 },
+      { name: "secret", descriptor: "I", access: 0x0081 },
+    ],
+    methods: [defaultCtor(ptCp, PT)],
+  });
+  write("serdemo.jar", jar({ [`${CLS}.class`]: demo, [`${PT}.class`]: point }, CLS));
+}
+
+// ---- 25. headless.jar (device/dialog APIs with synthetic values; major 49) --
+// These calls throw on a real headless JVM (HeadlessException/AWTException)
+// and JOptionPane would block on a real display, so this fixture asserts the
+// documented synthetic behavior of the headless runtime instead of JVM parity:
+// MouseInfo reports 1 button and a pointer at (0,0) on device 0; Robot
+// captures a blank image and black pixels; JOptionPane answers YES/empty;
+// SwingUtilities.invokeLater runs the Runnable synchronously.
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const aload = (i) => { a.op(0x2a + i); };
+  const astore = (i) => { a.op(0x4b + i); };
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const invokeV = (own, n, d) => o.invokeVirtual(own, n, d);
+  const printInt = () => o.invokeVirtual("java/io/PrintStream", "println", "(I)V");
+  const printBool = () => o.invokeVirtual("java/io/PrintStream", "println", "(Z)V");
+  const CLS = "HeadlessDemo";
+  // MouseInfo / PointerInfo
+  o.getstaticOut(); o.invokeStatic("java/awt/MouseInfo", "getNumberOfButtons", "()I"); printInt();
+  o.invokeStatic("java/awt/MouseInfo", "getPointerInfo", "()Ljava/awt/PointerInfo;"); astore(1);
+  o.getstaticOut(); aload(1); invokeV("java/awt/PointerInfo", "getLocation", "()Ljava/awt/Point;");
+  o.getfield("java/awt/Point", "x", "I"); printInt();
+  o.getstaticOut(); aload(1); invokeV("java/awt/PointerInfo", "getDeviceNumber", "()I"); printInt();
+  // Robot synthetic screen capture
+  o.newObj("java/awt/Robot"); a.op(0x59); invokeS("java/awt/Robot", "<init>", "()V"); astore(2);
+  aload(2); o.newObj("java/awt/Rectangle"); a.op(0x59);
+  a.op(0x03); a.op(0x03); a.op(0x08); a.op(0x07);
+  invokeS("java/awt/Rectangle", "<init>", "(IIII)V");
+  invokeV("java/awt/Robot", "createScreenCapture", "(Ljava/awt/Rectangle;)Ljava/awt/image/BufferedImage;"); astore(3);
+  o.getstaticOut(); aload(3); invokeV("java/awt/image/BufferedImage", "getWidth", "()I"); printInt();
+  o.getstaticOut(); aload(2); a.op(0x06); a.op(0x06);
+  invokeV("java/awt/Robot", "getPixelColor", "(II)Ljava/awt/Color;");
+  invokeV("java/awt/Color", "getRed", "()I"); printInt();
+  // JOptionPane headless defaults
+  a.op(0x01); o.ldcString("hi");
+  o.invokeStatic("javax/swing/JOptionPane", "showMessageDialog", "(Ljava/awt/Component;Ljava/lang/Object;)V");
+  o.getstaticOut(); a.op(0x01); o.ldcString("q");
+  o.invokeStatic("javax/swing/JOptionPane", "showConfirmDialog", "(Ljava/awt/Component;Ljava/lang/Object;)I"); printInt();
+  o.getstaticOut(); a.op(0x01); o.ldcString("name");
+  o.invokeStatic("javax/swing/JOptionPane", "showInputDialog", "(Ljava/awt/Component;Ljava/lang/Object;)Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); o.ldcString("after-input"); o.printlnString();
+  // SwingUtilities: synchronous invokeLater + EDT flag
+  o.newObj("Task"); a.op(0x59); invokeS("Task", "<init>", "()V");
+  o.invokeStatic("javax/swing/SwingUtilities", "invokeLater", "(Ljava/lang/Runnable;)V");
+  o.getstaticOut(); o.invokeStatic("javax/swing/SwingUtilities", "isEventDispatchThread", "()Z"); printBool();
+  a.op(0xb1);
+  const mainCode = a.build();
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: mainCode, maxStack: 8, maxLocals: 4 };
+  const demo = buildClass({ cp, name: CLS, major: 49, methods: [main, defaultCtor(cp, CLS)] });
+  // Task implements Runnable
+  const tCp = new CP();
+  const ta = new Asm(tCp); const to = opsFor(tCp, ta);
+  to.getstaticOut(); to.ldcString("task-ran"); to.printlnString(); ta.op(0xb1);
+  const run = { name: "run", descriptor: "()V", access: 0x0001, code: ta.build(), maxStack: 2, maxLocals: 1 };
+  const task = buildClass({ cp: tCp, name: "Task", major: 49, interfaces: ["java/lang/Runnable"], methods: [run, defaultCtor(tCp, "Task")] });
+  write("headless.jar", jar({ [`${CLS}.class`]: demo, "Task.class": task }, CLS));
+}
+
+// ---- 26. serread.jar (read real JVM serialization bytes; major 49) --------
+// The byte array below is the exact 121-byte stream a real JVM produces for
+// the serdemo object graph (captured from OpenJDK). Reading it back proves
+// the ObjectInputStream subset consumes genuine JVM output, including the
+// JVM field ordering (primitives by name, then objects) and TC_BLOCKDATA
+// primitive records.
+{
+  const ORACLE_BYTES = [172,237,0,5,115,114,0,8,83,101,114,80,111,105,110,116,246,89,152,33,118,140,232,203,2,0,4,68,0,5,114,97,116,105,111,74,0,5,115,116,97,109,112,73,0,1,120,76,0,4,110,97,109,101,116,0,18,76,106,97,118,97,47,108,97,110,103,47,83,116,114,105,110,103,59,120,112,64,4,0,0,0,0,0,0,0,0,1,31,113,251,4,203,0,0,0,42,116,0,5,104,101,108,108,111,119,4,0,0,3,9,116,0,7,115,116,114,45,118,97,108];
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const aload = (i) => { a.op(0x2a + i); };
+  const astore = (i) => { a.op(0x4b + i); };
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const invokeV = (own, n, d) => o.invokeVirtual(own, n, d);
+  const pushInt = (v) => {
+    if (v === 0) a.op(0x03); else if (v === 1) a.op(0x04); else if (v === 2) a.op(0x05);
+    else if (v === 3) a.op(0x06); else if (v === 4) a.op(0x07); else if (v === 5) a.op(0x08);
+    else if (v >= -128 && v <= 127) a.op(0x10, v);
+    else if (v >= -32768 && v <= 32767) a.op(0x11, (v >> 8) & 0xff, v & 0xff);
+    else o.ldcInt(v);
+  };
+  const CLS = "SerRead";
+  const PT = "SerPoint";
+  pushInt(ORACLE_BYTES.length); a.op(0xbc, 8); astore(3); // byte[121]
+  ORACLE_BYTES.forEach((b, idx) => { aload(3); pushInt(idx); pushInt(b); a.op(0x54); }); // bastore
+  o.newObj("java/io/ByteArrayInputStream"); a.op(0x59); aload(3);
+  invokeS("java/io/ByteArrayInputStream", "<init>", "([B)V"); astore(1);
+  o.newObj("java/io/ObjectInputStream"); a.op(0x59); aload(1);
+  invokeS("java/io/ObjectInputStream", "<init>", "(Ljava/io/InputStream;)V"); astore(2);
+  o.getstaticOut(); aload(2); invokeV("java/io/ObjectInputStream", "readObject", "()Ljava/lang/Object;");
+  a.op(0xc0, ...U2(cp.clazz(PT))); astore(3);
+  const printInt = () => o.invokeVirtual("java/io/PrintStream", "println", "(I)V");
+  o.getstaticOut(); aload(3); o.getfield(PT, "x", "I"); printInt();
+  o.getstaticOut(); aload(3); o.getfield(PT, "name", "Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); aload(3); o.getfield(PT, "stamp", "J"); o.invokeVirtual("java/io/PrintStream", "println", "(J)V");
+  o.getstaticOut(); aload(3); o.getfield(PT, "ratio", "D"); o.invokeVirtual("java/io/PrintStream", "println", "(D)V");
+  o.getstaticOut(); aload(3); o.getfield(PT, "secret", "I"); printInt();
+  o.getstaticOut(); aload(2); invokeV("java/io/ObjectInputStream", "readInt", "()I"); printInt();
+  o.getstaticOut(); aload(2); invokeV("java/io/ObjectInputStream", "readObject", "()Ljava/lang/Object;");
+  a.op(0xc0, ...U2(cp.clazz("java/lang/String"))); o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 4, maxLocals: 4 };
+  const demo = buildClass({ cp, name: CLS, major: 49, methods: [main, defaultCtor(cp, CLS)] });
+  const ptCp = new CP();
+  const point = buildClass({
+    cp: ptCp, name: PT, major: 49, interfaces: ["java/io/Serializable"],
+    fields: [
+      { name: "x", descriptor: "I", access: 0x0001 },
+      { name: "name", descriptor: "Ljava/lang/String;", access: 0x0001 },
+      { name: "stamp", descriptor: "J", access: 0x0001 },
+      { name: "ratio", descriptor: "D", access: 0x0001 },
+      { name: "secret", descriptor: "I", access: 0x0081 },
+    ],
+    methods: [defaultCtor(ptCp, PT)],
+  });
+  write("serread.jar", jar({ [`${CLS}.class`]: demo, [`${PT}.class`]: point }, CLS));
 }

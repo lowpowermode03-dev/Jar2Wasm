@@ -24,7 +24,7 @@ import type { PackageReport } from "./analyze";
 import type { Strategy } from "./output";
 import type { Recommendation } from "./pipeline";
 
-export const JAR2WASM_VERSION = "1.1.0";
+export const JAR2WASM_VERSION = "1.2.0";
 export const TRANSLATOR_VERSION = "bundled-translator (strategy B)";
 export const TEAVM_UPSTREAM = "TeaVM (upstream; not bundled)";
 

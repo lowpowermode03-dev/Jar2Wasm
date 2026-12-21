@@ -182,9 +182,9 @@ const API_PATTERNS: ApiPattern[] = [
   },
   {
     category: "GUI (AWT/Swing/JavaFX)",
-    severity: "blocker",
-    testClass: (n) => (n.startsWith("java/awt/") && !["java/awt/Point", "java/awt/Dimension", "java/awt/AWTException"].includes(n)) || n.startsWith("javax/swing/") || n.startsWith("javafx/") || n.startsWith("org/eclipse/swt/"),
-    recommendation: "Desktop GUI toolkits cannot run in a browser tab (windows, Graphics, Canvas, Robot, Swing). AWT value classes (Point, Dimension, AWTException) are implemented. Reimplement the UI in HTML/Canvas or use a headless rendering port — or enable best-effort conversion (Config \u2192 Best-effort) to convert anyway with labeled runtime stubs for GUI calls.",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/awt/") || n.startsWith("javax/swing/") || n.startsWith("javafx/") || n.startsWith("org/eclipse/swt/"),
+    recommendation: "Implemented headless subset: BufferedImage pixel buffers, Canvas/Graphics 2D raster drawing, Color/Rectangle/Insets/AffineTransform values, MouseInfo/PointerInfo/Robot (blank screen), BorderLayout container geometry, JOptionPane/UIManager/SwingUtilities dialogs (headless defaults: YES/empty/null), and JFileChooser/FileNameExtensionFilter (selected file is null until user code sets one). No real windows are created; paint calls rasterize into BufferedImage/Canvas surfaces you can read back with getRGB. Unsupported calls outside this subset throw a catchable UnsupportedOperationException.",
   },
   {
     category: "Reflection",
@@ -238,9 +238,15 @@ const API_PATTERNS: ApiPattern[] = [
   },
   {
     category: "Java serialization",
-    severity: "blocker",
-    testClass: (n) => n === "java/io/ObjectInputStream" || n === "java/io/ObjectOutputStream" || n === "java/io/Externalizable",
-    recommendation: "ObjectInputStream/ObjectOutputStream implement the Java serialization wire format, which neither backend reproduces. Persist explicit formats (JSON, binary layouts) instead.",
+    severity: "warning",
+    testClass: (n) => n === "java/io/ObjectInputStream" || n === "java/io/ObjectOutputStream",
+    recommendation: "Implemented subset: real Java serialization wire format (AC ED header, class descriptors, handles/references, MUTF-8 strings, arrays, boxed primitives). Supports plain Serializable data classes in this converter; custom writeObject/readObject/readResolve, enums, Externalizable, and classes outside the converted set are not honored. Cross-checks against real JVM output in tests.",
+  },
+  {
+    category: "Java serialization (advanced hooks)",
+    severity: "warning",
+    testClass: (n) => n === "java/io/Externalizable",
+    recommendation: "Externalizable and custom writeObject/readObject/readResolve hooks are outside the supported subset; prefer plain field-based Serializable classes.",
   },
   {
     category: "Java serialization",

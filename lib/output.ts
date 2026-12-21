@@ -166,6 +166,7 @@ async function boot() {
   const { instance } = await window.Jar2WasmRuntime.instantiate(bytes, {
     hooks: { write },
     classNames: config.classNames || [],
+    serialMeta: config.serialMeta || {},
   });
   setStatus("Running " + (config.entryClass || "application") + "…");
   const entry = instance.exports.run || instance.exports.main;
@@ -644,6 +645,7 @@ export function buildOutputProject(input: OutputInput): OutputProject {
       entryClass: report.mainClass,
       javaVersion: report.javaVersion,
       classNames: input.translated.classNames,
+      serialMeta: input.translated.serialMeta,
       classIdByName: input.translated.classIdByName,
       memory: input.memoryPages ?? { initial: 16, max: 1024 },
       heapBase: input.translated.heapBase,

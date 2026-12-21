@@ -4,7 +4,7 @@
  * invalidate. Everything cached is same-origin and already public; user
  * files are never cached (they are read via FileReader in-memory only).
  */
-const CACHE_VERSION = "jar2wasm-v2";
+const CACHE_VERSION = "jar2wasm-v3";
 const CORE_URLS = [
   "/",
   "/docs",

@@ -1131,6 +1131,14 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
               }
             } else if (plan.type === "stub") {
               emitStubCall(plan.message);
+            } else if (plan.type === "dispatch") {
+              // e.g. SwingUtilities.invokeLater(rr): the single Runnable
+              // argument sits at resultSlot, exactly where a receiver
+              // would be for an instance call — dispatch run() on it
+              // (synchronously; the EDT does not exist headlessly).
+              markThrowPc(ins.offset);
+              emitDispatchImpl(plan.declaring, plan.name, plan.descriptor, resultSlot, parseMethodDescriptor(plan.descriptor), "slot");
+              checkExc();
             } else {
               throw new Error(`Unsupported static call ${ref.owner}.${ref.name}`);
             }
