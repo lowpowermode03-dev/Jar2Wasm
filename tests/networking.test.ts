@@ -13,6 +13,7 @@ import { createHost } from "../lib/host";
 import { RUNTIME_JS_SOURCE } from "../lib/runtimeTemplate";
 import { sampleBytes } from "./helpers";
 import { runConversion } from "../lib/pipeline";
+import { classifyApi } from "../lib/apidb";
 import { normalizeConfig } from "../lib/config";
 
 // ---------------------------------------------------------------------------
@@ -489,4 +490,31 @@ describe("vercel serverless gateway (gateway/vercel/api/gateway.mjs)", () => {
       await new Promise<void>((r) => echo.close(() => r()));
     }
   }, 15000);
+});
+
+describe("analysis reporting (apidb + findings reflect the bridge)", () => {
+  it("classifyApi marks java.net networking as hosted, not unsupported", () => {
+    expect(classifyApi("java/net/Socket")?.native).toBe("hosted");
+    expect(classifyApi("java/net/HttpURLConnection")?.native).toBe("hosted");
+    expect(classifyApi("java/net/URL")?.native).toBe("hosted");
+  });
+
+  it("httpdemo/sockdemo findings carry bridge warnings, never networking blockers", async () => {
+    const http = await analyzePackage("httpdemo.jar", sampleBytes("httpdemo.jar"));
+    const httpNet = http.apiFindings.filter((f) => f.category.startsWith("Networking"));
+    expect(httpNet.some((f) => f.severity === "blocker")).toBe(false);
+    expect(httpNet.some((f) => f.recommendation.includes("synchronous XHR"))).toBe(true);
+
+    const sock = await analyzePackage("sockdemo.jar", sampleBytes("sockdemo.jar"));
+    const sockNet = sock.apiFindings.filter((f) => f.category.startsWith("Networking"));
+    expect(sockNet.some((f) => f.severity === "blocker")).toBe(false);
+    expect(sockNet.some((f) => f.recommendation.includes("socket gateway"))).toBe(true);
+  });
+
+  it("detects a non-public static main as entry point (fallback)", async () => {
+    const r = await analyzePackage("entryfallback.jar", sampleBytes("entryfallback.jar"));
+    expect(r.mainClass).toBe("EntryAlpha");
+    expect(r.mainClassSource).toBe("bytecode");
+    expect(r.summary.some((l) => l.includes("No entry point detected"))).toBe(false);
+  });
 });
