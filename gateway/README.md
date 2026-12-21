@@ -9,6 +9,7 @@ long-poll gateway that holds the real TCP connection:
 |---|---|---|
 | Local gateway | `socket-gateway.mjs` (this folder) | `node gateway/socket-gateway.mjs` — binds 127.0.0.1:8787, no deps. Best for localhost servers. |
 | Free hosted | `vercel/` | One Vercel serverless function; free-tier friendly. Sessions are best-effort (warm-instance memory) — see `vercel/README.md`. |
+| Free hosted | `supabase/` | One Supabase Edge Function (Deno `Deno.connect`); free-tier friendly, same best-effort session caveat — see `supabase/README.md`. |
 
 Both speak the identical protocol (`connect` / `send` / `recv` / `close` /
 `health`, base64 payloads) and accept an optional shared-secret token

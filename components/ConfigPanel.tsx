@@ -116,7 +116,7 @@ export function ConfigPanel({ config, onChange }: Props) {
               <input id="cfg-gw" className="txt" style={{ width: "100%" }} type="url" placeholder="http://localhost:8787"
                 value={config.socketGateway ?? ""}
                 onChange={(e) => onChange({ ...config, socketGateway: e.target.value.trim() === "" ? undefined : e.target.value.trim() }, [])} />
-              <div className="small faint">Base URL of gateway/socket-gateway.mjs, the long-poll bridge for raw java.net.Socket traffic (browsers have no blocking TCP API). HTTP (URL.openStream / URLConnection) never needs this — it runs over synchronous XHR. Free hosting: deploy <span className="mono">gateway/vercel/</span> to Vercel (function-only project, few minutes) and paste its <span className="mono">/api/gw</span> URL here.</div>
+              <div className="small faint">Base URL of gateway/socket-gateway.mjs, the long-poll bridge for raw java.net.Socket traffic (browsers have no blocking TCP API). HTTP (URL.openStream / URLConnection) never needs this — it runs over synchronous XHR. Free hosting: deploy <span className="mono">gateway/vercel/</span> (Vercel) or <span className="mono">gateway/supabase/</span> (Supabase Edge) — function-only, a few minutes — and paste its URL here.</div>
             </div>
             <div>
               <label className="flabel" htmlFor="cfg-gwtok">Socket gateway token (optional)</label>
