@@ -382,6 +382,10 @@ describe("gateway token (free hosted gateway auth)", () => {
     expect(ok.config.socketGateway).toBe("https://gw.example.com/api/gw");
     expect(ok.config.socketGatewayToken).toBe("s3cret");
     const bad = normalizeConfig({ socketGatewayToken: "has space" });
+    // Invalid supplied token: reported and left unset (never silently
+    // swapped for another). With no gateway supplied the hosted default
+    // URL applies (1.1.0), but the invalid token is NOT replaced by the
+    // hosted token — the user must fix their config.
     expect(bad.config.socketGatewayToken).toBeUndefined();
     expect(bad.errors.some((e) => e.includes("socketGatewayToken"))).toBe(true);
   });

@@ -28,6 +28,19 @@ can open outbound TCP via `Deno.connect`.
 - For dedicated reliability, run `../socket-gateway.mjs` locally or on any
   always-on Node host.
 
+## This deployment is Jar2Wasm's hosted default
+
+The live `jar2wasm-gateway` function on this project is the gateway that
+ships as the zero-setup default for everyone (`lib/gateway.ts` in the repo:
+URL + shared token, applied by the preview and baked into downloaded
+projects' `config/runtime.json`). That means the token is, by design,
+present in client-side code — a shared credential that stops casual
+unauthenticated abuse, not a private secret. Rotating it means updating the
+`JAR2WASM_GATEWAY_TOKEN` secret here **and** `HOSTED_SOCKET_GATEWAY_TOKEN`
+in `lib/gateway.ts` together. For a private deployment, deploy this same
+source to your own project with your own token and point Config →
+Networking → "My own gateway" at it.
+
 ## Security
 
 **Never leave `JAR2WASM_GATEWAY_TOKEN` unset on a public deployment** —

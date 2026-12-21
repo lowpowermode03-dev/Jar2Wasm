@@ -110,7 +110,8 @@ export const FEATURES: FeatureEntry[] = [
   S("run-file-vfs", "Runtime & preview", "java.io.File virtual filesystem", "File, FileInputStream/FileOutputStream and RandomAccessFile run against an in-memory VFS (mkdirs, exists, length, seek/read/write); nothing touches the host disk.", "Runtime · java15.jar sample"),
   S("run-url-values", "Runtime & preview", "java.net.URL value semantics", "URL parsing (protocol/host/port/path/query/ref/userInfo), relative resolution, equals/hashCode/sameFile; live fetching is handled by the HTTP bridge.", "Runtime · java15.jar sample"),
   S("run-http-bridge", "Runtime & preview", "HTTP networking bridge", "URL.openStream and URLConnection/HttpURLConnection (request methods/properties, bodies, response headers/codes, error streams, timeouts, HttpURLConnection status constants) run over synchronous XMLHttpRequest — the one blocking transport browsers still allow. HTTP >= 400 surfaces as a catchable FileNotFoundException; CORS/host rules of the page apply.", "Runtime · httpdemo.jar sample"),
-  S("run-socket-gateway", "Runtime & preview", "Raw TCP via socket gateway", "java.net.Socket, InetAddress and InetSocketAddress run through the shipped long-poll gateway (gateway/socket-gateway.mjs, embedded in generated projects). Raw WebSocket cannot deliver events while the single-threaded WASM run() blocks the event loop, so the gateway holds the real TCP connection and the page polls it synchronously. Without a gateway, socket connect fails loudly with a catchable SocketException. Free serverless deployments ship in gateway/vercel/ and gateway/supabase/ (token-protected via JAR2WASM_GATEWAY_TOKEN).", "Runtime · sockdemo.jar sample"),
+  S("run-socket-gateway", "Runtime & preview", "Raw TCP via socket gateway", "java.net.Socket, InetAddress and InetSocketAddress run through the shipped long-poll gateway (gateway/socket-gateway.mjs, embedded in generated projects). Raw WebSocket cannot deliver events while the single-threaded WASM run() blocks the event loop, so the gateway holds the real TCP connection and the page polls it synchronously. Switch the gateway off and socket connect fails loudly with a catchable SocketException. Free serverless deployments ship in gateway/vercel/ and gateway/supabase/ (token-protected via JAR2WASM_GATEWAY_TOKEN).", "Runtime · sockdemo.jar sample"),
+  S("run-gateway-default", "Runtime & preview", "Hosted socket gateway by default — for everyone", "Every raw-socket (WebSocket-equivalent) path uses the free hosted Supabase Edge gateway with zero setup: the default config, the preview worker, and every generated project carry it automatically. Config → Networking switches between the hosted default, your own/local gateway (required for 127.0.0.1 targets), or Off. The shared hosted token ships in lib/gateway.ts by design; see its header for the honest caveats.", "Config · Networking → Gateway mode"),
   S("conv-best-effort", "Conversion", "Best-effort conversion mode", "When strict coverage would refuse a JAR, best-effort mode still converts it: unsupported calls (GUI devices, threads, reflection, unimplemented JDK classes) become labeled runtime stubs throwing UnsupportedOperationException, recorded in coverage/diagnostics. Off by default; strict mode remains the default refusal contract.", "Conversion · besteffort.jar sample"),
   S("corr-java5", "Conversion", "Java 5 bytecode acceptance", "Major-49 classes translate including synchronized blocks (monitors as no-ops), AWT Point/Dimension value classes and their fields.", "Translator · java15.jar sample"),
 
@@ -147,6 +148,7 @@ export const FEATURES: FeatureEntry[] = [
   S("docs-toc", "Documentation", "Docs table of contents with anchors", "Jump links to every docs section.", "Docs"),
   S("docs-runtime", "Documentation", "Browser runtime & limits reference", "Worker isolation, VFS/storage/network honesty, display modes.", "Docs"),
   S("docs-features", "Documentation", "This feature index", "Complete capability catalog with shipped/planned status.", "/features"),
+  S("docs-updates", "Documentation", "Update log (changelog)", "Huge release-by-release log at /updates, generated from the lib/updates.ts registry and mirrored in CHANGELOG.md.", "/updates"),
   S("a11y-focus", "Accessibility", "Visible focus & skip link", "Keyboard focus rings plus a skip-to-content link.", "All pages"),
   S("a11y-motion", "Accessibility", "Reduced-motion support", "Spinner/transitions calmed under prefers-reduced-motion.", "All pages"),
   S("a11y-responsive", "Accessibility", "Responsive engineering layout", "Mobile-usable converter, scrollable nav, wrapping rows.", "All pages"),
@@ -155,7 +157,7 @@ export const FEATURES: FeatureEntry[] = [
   S("off-badge", "Offline", "Offline-ready indicator", "Topbar badge appears once the service worker controls the page.", "Topbar"),
 
   // ---- Testing ----
-  S("test-suite", "Testing", "Automated test suite", "68 tests: translator parity vs JVM oracle output, security, pipeline, overhaul modules.", "tests/"),
+  S("test-suite", "Testing", "Automated test suite", "Translator parity vs JVM oracle output, security, pipeline, overhaul modules, networking/gateway protocol (fake XHR, real local + Vercel gateways), and gateway-default/config/changelog guards.", "tests/"),
   S("test-hostsync", "Testing", "Host/runtime parity test", "Guards the TS host and generated JS runtime from drifting apart.", "tests/"),
 
   // ---- Planned (explicitly not shipped) ----
@@ -166,7 +168,7 @@ export const FEATURES: FeatureEntry[] = [
   P("plan-javac", "Backends & conversion", "Compile .java sources in-browser", "Source projects are detected and planned today; compilation needs a javac that runs in-tab."),
   P("plan-threads", "Compatibility", "Threads", "Single-threaded execution only: synchronized blocks run as no-ops, but real threads (Thread.start, executors) remain refused."),
   P("plan-reflection", "Compatibility", "Reflection", "Dynamic member access is outside both backends' subsets."),
-  P("plan-network", "Compatibility", "Networking APIs", "Sockets/HTTP stacks are blockers today; the generated page's own fetch is unaffected."),
+  P("plan-server-sockets", "Compatibility", "Server/UDP socket bridging", "Client TCP and HTTP are bridged (hosted gateway by default), but ServerSocket/DatagramSocket cannot be: browsers cannot listen on ports and the gateway is client-TCP only."),
   P("plan-gui", "Compatibility", "AWT/Swing GUI apps", "Desktop GUI surface is classified unsupported; no honest browser equivalent is faked."),
   P("plan-vfs-persist", "Runtime & preview", "Persistent preview filesystem", "Preview apps keep files in memory only; no localStorage/IndexedDB bridge yet."),
   P("plan-signatures", "Archive security", "Cryptographic JAR signature verification", "Signature files are inventoried; full PKIX verification is not claimed."),

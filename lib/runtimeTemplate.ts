@@ -518,7 +518,7 @@ export const RUNTIME_JS_SOURCE = String.raw`
       s.host = host; s.port = port | 0;
       var gw = gatewayBase();
       if (gw === "") {
-        raiseExcMsg("java/net/SocketException", "no socket gateway configured: raw TCP cannot run in a browser tab; run gateway/socket-gateway.mjs and set __JAR2WASM_SOCKET_GATEWAY__");
+        raiseExcMsg("java/net/SocketException", "no socket gateway configured: raw TCP cannot run in a browser tab; the Jar2Wasm app supplies a free hosted gateway by default (Config -> Networking) — or run gateway/socket-gateway.mjs locally and set __JAR2WASM_SOCKET_GATEWAY__");
         return;
       }
       var res = syncJson("POST", gw + "/connect", { host: host, port: s.port }, 15000);
