@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/api/gw/:path*", "destination": "/api/gateway?p=:path*" },
+    { "source": "/api/gw", "destination": "/api/gateway?p=health" }
+  ],
+  "functions": {
+    "api/gateway.mjs": {
+      "runtime": "nodejs",
+      "maxDuration": 60
+    }
+  }
+}

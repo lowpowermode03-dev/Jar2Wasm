@@ -163,6 +163,482 @@ export function createHost(
     if (v === undefined) { v = init(); HK.set(ptr, v); }
     return v;
   }
+  // ---- in-memory VFS backing java.io.File* -------------------------------
+  // Files live in a per-host (per-run) map: writes are immediately visible
+  // to reads in the same execution, directories are tracked explicitly.
+  // Nothing touches the real disk or browser storage; paths are normalized
+  // against "/" (a documented simplification of getPath()).
+  const vfsFiles = new Map<string, Uint8Array>();
+  const vfsDirs = new Set<string>(["/"]);
+  const vfsTimes = new Map<string, number>();
+  function vfsNorm(p: string): string {
+    const parts: string[] = [];
+    for (const seg of p.replace(/\\/g, "/").split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") { parts.pop(); continue; }
+      parts.push(seg);
+    }
+    return parts.join("/");
+  }
+  function vfsAbs(p: string): string {
+    const n = vfsNorm(p);
+    return n === "" ? "/" : "/" + n;
+  }
+  // Display path: java.io.File preserves the form it was constructed with
+  // (relative stays relative in getPath()/getParent()/toString()), while the
+  // VFS key is always absolute. Both are stored on the record.
+  function vfsDisp(p: string): string {
+    if (p === "") return "";
+    const q = p.replace(/\\/g, "/");
+    const absolute = q.startsWith("/");
+    const out: string[] = [];
+    for (const seg of q.split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") {
+        if (out.length > 0 && out[out.length - 1] !== "..") out.pop();
+        else if (!absolute) out.push("..");
+        continue;
+      }
+      out.push(seg);
+    }
+    const joined = out.join("/");
+    if (absolute) return joined === "" ? "/" : "/" + joined;
+    return joined === "" ? "." : joined;
+  }
+  function dispParent(disp: string): string | null {
+    if (disp === "/" || disp === "") return null;
+    const i = disp.lastIndexOf("/");
+    if (i < 0) return null;
+    return i === 0 ? "/" : disp.slice(0, i);
+  }
+  function dispBase(disp: string): string {
+    if (disp === "/" || disp === "") return "";
+    return disp.slice(disp.lastIndexOf("/") + 1);
+  }
+  function fileDisp(recv: number): string {
+    const r = fileRecOf(recv) as { path: string; disp?: string };
+    return r.disp ?? r.path;
+  }
+  function vfsParent(abs: string): string | null {
+    if (abs === "/") return null;
+    const i = abs.lastIndexOf("/");
+    return i <= 0 ? "/" : abs.slice(0, i);
+  }
+  function vfsBaseName(abs: string): string {
+    return abs === "/" ? "" : abs.slice(abs.lastIndexOf("/") + 1);
+  }
+  function vfsTouch(abs: string): void { vfsTimes.set(abs, Date.now()); }
+  function vfsReadAll(abs: string): Uint8Array { return vfsFiles.get(abs) ?? new Uint8Array(0); }
+  function vfsWriteAt(abs: string, pos: number, bytes: Uint8Array): void {
+    let cur = vfsFiles.get(abs) ?? new Uint8Array(0);
+    const end = pos + bytes.length;
+    if (cur.length < end) { const nxt = new Uint8Array(end); nxt.set(cur); cur = nxt; }
+    cur.set(bytes, pos);
+    vfsFiles.set(abs, cur);
+    vfsTouch(abs);
+  }
+  function rafOpen(recv: number, abs: string, mode: string): void {
+    const s = HK.get(recv) as { writable: boolean; closed: boolean };
+    if (mode === "r") {
+      s.writable = false;
+      if (!vfsFiles.has(abs)) { raiseExc("java/io/FileNotFoundException"); s.closed = true; }
+      return;
+    }
+    if (mode === "rw" || mode === "rws" || mode === "rwds") {
+      s.writable = true;
+      const parent = vfsParent(abs);
+      if (vfsDirs.has(abs) || (parent !== null && !vfsDirs.has(parent))) {
+        raiseExc("java/io/FileNotFoundException"); s.closed = true; return;
+      }
+      if (!vfsFiles.has(abs)) vfsFiles.set(abs, new Uint8Array(0));
+      vfsTouch(abs);
+      return;
+    }
+    raiseExc("java/lang/IllegalArgumentException");
+    s.closed = true;
+  }
+  function vfsEnsureDir(abs: string): void {
+    let cur = "";
+    for (const seg of abs.split("/").filter(Boolean)) { cur += "/" + seg; vfsDirs.add(cur); }
+  }
+  function fileRecOf(recv: number): { kind: string; path: string } {
+    return st(recv, () => ({ kind: "file", path: "/" }));
+  }
+  function fileAlloc(pathAbs: string, disp?: string): number {
+    const p = allocObj(idByName.get("java/io/File") ?? 57, 16);
+    HK.set(p, { kind: "file", path: pathAbs, disp: disp ?? pathAbs });
+    return p;
+  }
+  function streamBytesOf(recv: number): Uint8Array {
+    const s = HK.get(recv);
+    if (!s) return new Uint8Array(0);
+    if (s.kind === "bais") return s.bytes as Uint8Array;
+    if (s.kind === "fis") return vfsReadAll(s.path as string);
+    if (s.kind === "sockin") { sockEnsureData(recv); return sockRecOf(s.sock as number).inbox; }
+    return new Uint8Array(0);
+  }
+  function streamReadBytes(recv: number, arr: number, off: number, len: number): number {
+    const s = st(recv, () => ({ kind: "fis", path: "/", pos: 0, closed: false }));
+    if (s.closed) { raiseExc("java/io/IOException"); return -1; }
+    const data = streamBytesOf(recv);
+    if ((len | 0) === 0) return 0;
+    if (s.pos >= data.length) return -1;
+    const n = Math.min(len | 0, data.length - s.pos);
+    for (let i = 0; i < n; i++) dv().setInt8(arr + 12 + (off | 0) + i, data[s.pos + i]);
+    s.pos += n;
+    return n;
+  }
+  function streamWriteBytes(recv: number, bytes: Uint8Array, off: number, len: number): void {
+    const s = st(recv, () => ({ kind: "fos", path: "/", pos: 0, closed: false }));
+    if (s.closed) { raiseExc("java/io/IOException"); return; }
+    const chunk = bytes.subarray(off | 0, (off | 0) + (len | 0));
+    if (s.kind === "baos") { for (const b of chunk) (s.bytes as number[]).push(b); return; }
+    if (s.kind === "sockout") {
+      const srec = sockRecOf(s.sock as number);
+      if (!srec.session) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return; }
+      for (const b of chunk) srec.outbox.push(b);
+      sockFlush(s.sock as number);
+      return;
+    }
+    if (s.kind === "httpout") {
+      const c = connRecOf(s.conn as number);
+      for (const b of chunk) c.bodyOut.push(b);
+      return;
+    }
+    if (s.kind !== "fos") return;
+    vfsWriteAt(s.path as string, s.pos as number, chunk);
+    s.pos = (s.pos as number) + chunk.length;
+  }
+  function fosOpen(abs: string, append: boolean): boolean {
+    const parent = vfsParent(abs);
+    if (vfsDirs.has(abs) || (parent !== null && !vfsDirs.has(parent))) {
+      raiseExc("java/io/FileNotFoundException");
+      return false;
+    }
+    if (!append || !vfsFiles.has(abs)) vfsFiles.set(abs, append ? vfsReadAll(abs) : new Uint8Array(0));
+    vfsTouch(abs);
+    return true;
+  }
+  function fisOpen(abs: string): boolean {
+    if (!vfsFiles.has(abs)) { raiseExc("java/io/FileNotFoundException"); return false; }
+    return true;
+  }
+  // ---- java.net.URL value semantics --------------------------------------
+  interface UrlRec { kind: string; protocol: string; authority: string; userInfo: string | null; host: string; port: number; hasAuthority: boolean; path: string; query: string | null; ref: string | null }
+  function urlResolveDots(path: string): string {
+    const leading = path.startsWith("/");
+    const out: string[] = [];
+    for (const seg of path.split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") { out.pop(); continue; }
+      out.push(seg);
+    }
+    return (leading ? "/" : "") + out.join("/") + (path.endsWith("/") && out.length > 0 ? "/" : "");
+  }
+  function urlParse(specIn: string, base: UrlRec | null): UrlRec {
+    let spec = specIn;
+    let ref: string | null = null;
+    const hash = spec.indexOf("#");
+    if (hash >= 0) { ref = spec.slice(hash + 1) || null; spec = spec.slice(0, hash); }
+    const sm = /^([a-zA-Z][a-zA-Z0-9+.-]*):([\s\S]*)$/.exec(spec);
+    const looksScheme = !!sm && (!base || sm[1].toLowerCase() !== base.protocol.toLowerCase() || sm[2].startsWith("//"));
+    let protocol = "", authority = "", userInfo: string | null = null, host = "", port = -1, hasAuthority = false;
+    let rest = spec;
+    if (looksScheme && sm) {
+      protocol = sm[1].toLowerCase();
+      rest = sm[2];
+    } else if (base) {
+      protocol = base.protocol; authority = base.authority; userInfo = base.userInfo;
+      host = base.host; port = base.port; hasAuthority = base.hasAuthority;
+    }
+    if (rest.startsWith("//")) {
+      hasAuthority = true;
+      const after = rest.slice(2);
+      let end = after.length;
+      for (const ch of ["/", "?", "#"]) { const ix = after.indexOf(ch); if (ix >= 0 && ix < end) end = ix; }
+      authority = after.slice(0, end);
+      rest = after.slice(end);
+      const at = authority.lastIndexOf("@");
+      let hostPort = authority;
+      if (at >= 0) { userInfo = authority.slice(0, at); hostPort = authority.slice(at + 1); }
+      const colon = hostPort.lastIndexOf(":");
+      if (colon >= 0 && /^\d+$/.test(hostPort.slice(colon + 1))) {
+        host = hostPort.slice(0, colon); port = Number(hostPort.slice(colon + 1));
+      } else { host = hostPort; port = -1; }
+    }
+    let query: string | null = null;
+    const q = rest.indexOf("?");
+    let pathPart = rest;
+    if (q >= 0) { query = rest.slice(q + 1); pathPart = rest.slice(0, q); }
+    let path = pathPart;
+    if (!looksScheme && base && !rest.startsWith("//")) {
+      if (pathPart === "") {
+        path = base.path;
+        if (query === null) query = base.query;
+      } else if (!pathPart.startsWith("/")) {
+        const bp = base.path || "";
+        const cut = bp.lastIndexOf("/");
+        path = (cut >= 0 ? bp.slice(0, cut + 1) : "") + pathPart;
+      }
+      path = urlResolveDots(path);
+    }
+    return { kind: "url", protocol, authority, userInfo, host, port, hasAuthority, path, query, ref };
+  }
+  function urlDefaultPort(protocol: string): number {
+    switch (protocol) {
+      case "http": return 80;
+      case "https": return 443;
+      case "ftp": return 21;
+      case "gopher": return 70;
+      default: return -1;
+    }
+  }
+  function urlExternal(r: UrlRec): string {
+    let s = r.protocol + ":";
+    if (r.hasAuthority) s += "//" + r.authority;
+    s += r.path;
+    if (r.query !== null) s += "?" + r.query;
+    if (r.ref !== null) s += "#" + r.ref;
+    return s;
+  }
+  function urlKey(r: UrlRec): string {
+    const port = r.port >= 0 ? r.port : urlDefaultPort(r.protocol);
+    const auth = r.hasAuthority
+      ? "//" + (r.userInfo !== null ? r.userInfo + "@" : "") + r.host.toLowerCase() + ":" + port
+      : "";
+    return r.protocol.toLowerCase() + ":" + auth + r.path + (r.query !== null ? "?" + r.query : "");
+  }
+  function urlRecOf(recv: number): UrlRec {
+    return st(recv, () => ({ kind: "url", protocol: "", authority: "", userInfo: null, host: "", port: -1, hasAuthority: false, path: "", query: null, ref: null })) as UrlRec;
+  }
+  function javaStringHash(s: string): number {
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (31 * h + s.charCodeAt(i)) | 0;
+    return h;
+  }
+
+  // ---- networking bridge: synchronous HTTP + socket gateway ----------------
+  // Browsers give Java no blocking network primitives: fetch/WebSocket are
+  // async and their callbacks cannot fire while the single-threaded WASM
+  // run() executes. Synchronous XMLHttpRequest is the one blocking transport
+  // left (deprecated but functional on the main thread), so HTTP goes over
+  // it directly, and raw sockets go over a tiny long-poll gateway the user
+  // runs next to their TCP server (gateway/socket-gateway.mjs). CORS rules
+  // of the hosting page apply to HTTP exactly as they would to fetch().
+  function raiseExcMsg(name: string, msg: string): void {
+    const cid = idByName.get(name) ?? 15;
+    const p = allocObj(cid, 16);
+    writeI32(p + 4, allocStringFromJs(msg));
+    writeI32(EXC_CELL_ADDR, p);
+  }
+  function syncXhr(method: string, url: string, headers: Array<[string, string]>, body: Uint8Array | null, timeoutMs: number): { status: number; statusText: string; headersText: string; body: Uint8Array } | null {
+    const XHR = (globalThis as any).XMLHttpRequest;
+    if (typeof XHR !== "function") return null;
+    try {
+      const xhr = new XHR();
+      xhr.open(method, url, false);
+      xhr.responseType = "arraybuffer";
+      for (const [k, v] of headers) { try { xhr.setRequestHeader(k, v); } catch { /* forbidden header name */ } }
+      if (timeoutMs > 0) { try { xhr.timeout = timeoutMs; } catch { /* noop */ } }
+      xhr.send(body ?? null);
+      const resp = xhr.response;
+      let bytes: Uint8Array;
+      try { bytes = new Uint8Array(resp as ArrayBuffer); } catch { bytes = new Uint8Array(0); }
+      let headersText = "";
+      try { headersText = xhr.getAllResponseHeaders() ?? ""; } catch { headersText = ""; }
+      return { status: xhr.status | 0, statusText: String(xhr.statusText ?? ""), headersText, body: bytes };
+    } catch {
+      return null;
+    }
+  }
+  function parseHeaderBlock(text: string): Map<string, string> {
+    const map = new Map<string, string>();
+    for (const line of text.split(/\r?\n/)) {
+      const i = line.indexOf(":");
+      if (i <= 0) continue;
+      const k = line.slice(0, i).trim().toLowerCase();
+      const v = line.slice(i + 1).trim();
+      const prev = map.get(k);
+      map.set(k, prev === undefined ? v : prev + ", " + v);
+    }
+    return map;
+  }
+  function b64encode(bytes: Uint8Array): string {
+    let s = "";
+    const CH = 0x8000;
+    for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode(...bytes.subarray(i, i + CH));
+    return btoa(s);
+  }
+  function b64decode(text: string): Uint8Array {
+    const bin = atob(text);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function gatewayToken(): string {
+    try {
+      const t = (globalThis as any).__JAR2WASM_SOCKET_GATEWAY_TOKEN__;
+      return typeof t === "string" ? t : "";
+    } catch { return ""; }
+  }
+  function syncJson(method: string, url: string, obj: unknown, timeoutMs: number): { status: number; json: any } | null {
+    const hasBody = obj !== undefined;
+    const body = hasBody ? new TextEncoder().encode(JSON.stringify(obj)) : null;
+    const hdrs: Array<[string, string]> = hasBody ? [["Content-Type", "application/json"], ["Accept", "application/json"]] : [["Accept", "application/json"]];
+    const tok = gatewayToken();
+    if (tok) hdrs.push(["X-Jar2Wasm-Gateway-Token", tok]);
+    const res = syncXhr(method, url, hdrs, body, timeoutMs);
+    if (!res) return null;
+    let json: any = null;
+    try { json = JSON.parse(new TextDecoder().decode(res.body)); } catch { json = null; }
+    return { status: res.status, json };
+  }
+  function gatewayBase(): string {
+    try {
+      const g = (globalThis as any).__JAR2WASM_SOCKET_GATEWAY__;
+      return typeof g === "string" ? g.replace(/\/+$/, "") : "";
+    } catch { return ""; }
+  }
+  function allocBais(bytes: Uint8Array): number {
+    const p = allocObj(idByName.get("java/io/ByteArrayInputStream") ?? 18, 16);
+    HK.set(p, { kind: "bais", bytes, pos: 0, closed: false });
+    return p;
+  }
+  function allocUrlFromExt(ext: string): number {
+    const p = allocObj(idByName.get("java/net/URL") ?? 61, 16);
+    HK.set(p, urlParse(ext, null));
+    return p;
+  }
+  // --- URLConnection / HttpURLConnection state ---
+  interface ConnRec {
+    kind: string; urlExt: string; method: string; headers: Array<[string, string]>;
+    doOutput: boolean; doInput: boolean; useCaches: boolean; bodyOut: number[];
+    connected: boolean; status: number; statusText: string;
+    respHeaders: Map<string, string>; respBody: Uint8Array; errorBody: Uint8Array | null;
+    connectTimeout: number; readTimeout: number;
+  }
+  function freshConnRec(urlExt: string): ConnRec {
+    return { kind: "urlconn", urlExt, method: "GET", headers: [], doOutput: false, doInput: true, useCaches: true, bodyOut: [], connected: false, status: 0, statusText: "", respHeaders: new Map(), respBody: new Uint8Array(0), errorBody: null, connectTimeout: 0, readTimeout: 0 };
+  }
+  function connRecOf(recv: number): ConnRec {
+    return st(recv, () => freshConnRec("")) as ConnRec;
+  }
+  function connConnectImpl(recv: number): void {
+    const s = connRecOf(recv);
+    if (s.connected) return;
+    const headers: Array<[string, string]> = [...s.headers];
+    let body: Uint8Array | null = null;
+    if (s.doOutput) {
+      body = Uint8Array.from(s.bodyOut);
+      if (!headers.some((h) => h[0].toLowerCase() === "content-type")) headers.push(["Content-Type", "application/octet-stream"]);
+    }
+    const res = syncXhr(s.method, s.urlExt, headers, body, Math.max(s.connectTimeout, s.readTimeout));
+    if (!res || res.status === 0) { raiseExcMsg("java/net/ConnectException", `failed to connect to ${s.urlExt}`); return; }
+    s.status = res.status;
+    s.statusText = res.statusText;
+    s.respHeaders = parseHeaderBlock(res.headersText);
+    if (res.status >= 400) { s.errorBody = res.body; s.respBody = new Uint8Array(0); }
+    else s.respBody = res.body;
+    s.connected = true;
+  }
+  // --- Socket state + gateway client ---
+  interface SockRec {
+    kind: string; host: string; port: number; session: string | null;
+    inbox: Uint8Array; outbox: number[]; closed: boolean; connected: boolean;
+    shutdownIn: boolean; shutdownOut: boolean; soTimeout: number;
+  }
+  function freshSockRec(): SockRec {
+    return { kind: "socket", host: "", port: 0, session: null, inbox: new Uint8Array(0), outbox: [], closed: false, connected: false, shutdownIn: false, shutdownOut: false, soTimeout: 0 };
+  }
+  function sockRecOf(recv: number): SockRec {
+    return st(recv, () => freshSockRec()) as SockRec;
+  }
+  function sockConnectImpl(recv: number, host: string, port: number): void {
+    const s = sockRecOf(recv);
+    s.host = host; s.port = port | 0;
+    const gw = gatewayBase();
+    if (gw === "") {
+      raiseExcMsg("java/net/SocketException", "no socket gateway configured: raw TCP cannot run in a browser tab; run gateway/socket-gateway.mjs and set __JAR2WASM_SOCKET_GATEWAY__");
+      return;
+    }
+    const res = syncJson("POST", gw + "/connect", { host, port: s.port }, 15000);
+    if (res && res.status === 401) {
+      raiseExcMsg("java/net/SocketException", "socket gateway rejected the configured token (HTTP 401); check Config -> Networking -> Socket gateway token");
+      return;
+    }
+    if (!res || res.status !== 200 || !res.json || typeof res.json.session !== "string") {
+      raiseExcMsg("java/net/ConnectException", `gateway could not connect to ${host}:${s.port}`);
+      return;
+    }
+    s.session = res.json.session;
+    s.connected = true;
+  }
+  function sockFlush(recv: number): void {
+    const s = sockRecOf(recv);
+    if (!s.session || s.outbox.length === 0) return;
+    const data = b64encode(Uint8Array.from(s.outbox));
+    s.outbox = [];
+    const res = syncJson("POST", gatewayBase() + "/send", { session: s.session, data }, 15000);
+    if (!res || res.status !== 200) raiseExcMsg("java/net/SocketException", "socket gateway send failed");
+  }
+  function sockPollRound(s: SockRec, waitMs: number): boolean {
+    if (!s.session) return false;
+    const gw = gatewayBase();
+    const res = syncJson("GET", `${gw}/recv?session=${encodeURIComponent(s.session)}&timeout=${waitMs}`, undefined, 0);
+    if (!res || res.status !== 200 || !res.json) { s.closed = true; return false; }
+    if (typeof res.json.data === "string" && res.json.data.length > 0) {
+      const chunk = b64decode(res.json.data);
+      const merged = new Uint8Array(s.inbox.length + chunk.length);
+      merged.set(s.inbox); merged.set(chunk, s.inbox.length);
+      s.inbox = merged;
+    }
+    if (res.json.closed) s.closed = true;
+    return true;
+  }
+  function sockEnsureData(streamRecv: number): void {
+    const stRec = HK.get(streamRecv);
+    if (!stRec || stRec.kind !== "sockin") return;
+    const s = sockRecOf(stRec.sock as number);
+    const start = Date.now();
+    while ((stRec.pos as number) >= s.inbox.length) {
+      if (s.closed || s.session === null || s.shutdownIn) break;
+      const timeout = s.soTimeout | 0;
+      let waitMs = 25000;
+      if (timeout > 0) {
+        const remaining = timeout - (Date.now() - start);
+        if (remaining <= 0) { raiseExcMsg("java/net/SocketTimeoutException", "read timed out"); break; }
+        waitMs = Math.min(waitMs, remaining);
+      }
+      if (!sockPollRound(s, waitMs)) break;
+    }
+  }
+  function isIpv4Literal(h: string): boolean {
+    const parts = h.split(".");
+    if (parts.length !== 4) return false;
+    return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+  }
+  function resolveHostAddr(host: string): string {
+    if (isIpv4Literal(host)) return host;
+    if (host.toLowerCase() === "localhost") return "127.0.0.1";
+    return host; // no DNS in the browser runtime; hostname passes through
+  }
+  function inetAlloc(host: string, addr: string): number {
+    const p = allocObj(idByName.get("java/net/InetAddress") ?? 72, 16);
+    HK.set(p, { kind: "inet", host, addr });
+    return p;
+  }
+  function inetRecOf(recv: number): { kind: string; host: string; addr: string } {
+    return st(recv, () => ({ kind: "inet", host: "", addr: "" }));
+  }
+  function isaAlloc(host: string, addr: string, port: number): number {
+    const p = allocObj(idByName.get("java/net/InetSocketAddress") ?? 73, 16);
+    HK.set(p, { kind: "isa", host, addr, port });
+    return p;
+  }
+  function isaRecOf(recv: number): { kind: string; host: string; addr: string; port: number } {
+    return st(recv, () => ({ kind: "isa", host: "", addr: "", port: 0 }));
+  }
+
   function allocObj(cid: number, size = 16): number {
     const p = alloc(size);
     writeI32(p, cid);
@@ -1592,6 +2068,600 @@ export function createHost(
       sbWrite(p, st(recv, () => ({ kind: "swriter", text: "" })).text);
       return p;
     },
+    // --- java.io.File family (in-memory VFS) ---
+    fileInitPath: (recv: number, pathPtr: number) => {
+      const d = vfsDisp(readString(pathPtr));
+      HK.set(recv, { kind: "file", path: vfsAbs(d), disp: d });
+    },
+    fileInitParentChild: (recv: number, parentPtr: number, childPtr: number) => {
+      const parent = readString(parentPtr);
+      const child = readString(childPtr);
+      const joined = child.startsWith("/") || child.startsWith("\\") ? child : parent === "" ? child : parent + "/" + child;
+      const d = vfsDisp(joined);
+      HK.set(recv, { kind: "file", path: vfsAbs(d), disp: d });
+    },
+    fileInitParentFileChild: (recv: number, parentRecv: number, childPtr: number) => {
+      const parent = fileDisp(parentRecv);
+      const child = readString(childPtr);
+      const joined = child.startsWith("/") || child.startsWith("\\") ? child : parent === "" ? child : parent + "/" + child;
+      const d = vfsDisp(joined);
+      HK.set(recv, { kind: "file", path: vfsAbs(d), disp: d });
+    },
+    fileGetPath: (recv: number) => allocStringFromJs(fileDisp(recv)),
+    fileGetName: (recv: number) => allocStringFromJs(dispBase(fileDisp(recv))),
+    fileGetParent: (recv: number) => {
+      const par = dispParent(fileDisp(recv));
+      return par === null ? 0 : allocStringFromJs(par);
+    },
+    fileGetParentFile: (recv: number) => {
+      const par = dispParent(fileDisp(recv));
+      return par === null ? 0 : fileAlloc(vfsAbs(par), par);
+    },
+    fileGetAbsPath: (recv: number) => allocStringFromJs(fileRecOf(recv).path),
+    fileExists: (recv: number) => { const p = fileRecOf(recv).path; return vfsFiles.has(p) || vfsDirs.has(p) ? 1 : 0; },
+    fileIsFile: (recv: number) => (vfsFiles.has(fileRecOf(recv).path) ? 1 : 0),
+    fileIsDirectory: (recv: number) => (vfsDirs.has(fileRecOf(recv).path) ? 1 : 0),
+    fileLength: (recv: number) => BigInt(vfsReadAll(fileRecOf(recv).path).length),
+    fileDelete: (recv: number) => {
+      const p = fileRecOf(recv).path;
+      if (vfsFiles.has(p)) { vfsFiles.delete(p); vfsTimes.delete(p); return 1; }
+      if (p !== "/" && vfsDirs.has(p)) {
+        const prefix = p + "/";
+        for (const k of vfsFiles.keys()) if (k.startsWith(prefix)) return 0;
+        for (const d of vfsDirs) if (d !== p && d.startsWith(prefix)) return 0;
+        vfsDirs.delete(p); vfsTimes.delete(p); return 1;
+      }
+      return 0;
+    },
+    fileMkdir: (recv: number) => {
+      const p = fileRecOf(recv).path;
+      const parent = vfsParent(p);
+      if (vfsDirs.has(p) || vfsFiles.has(p) || parent === null || !vfsDirs.has(parent)) return 0;
+      vfsDirs.add(p); vfsTouch(p); return 1;
+    },
+    fileMkdirs: (recv: number) => {
+      const p = fileRecOf(recv).path;
+      const existed = vfsDirs.has(p) || vfsFiles.has(p);
+      vfsEnsureDir(p);
+      vfsTouch(p);
+      return existed ? 0 : 1;
+    },
+    fileCreateNewFile: (recv: number) => {
+      const p = fileRecOf(recv).path;
+      if (vfsFiles.has(p) || vfsDirs.has(p)) return 0;
+      const parent = vfsParent(p);
+      if (parent === null || !vfsDirs.has(parent)) { raiseExc("java/io/IOException"); return 0; }
+      vfsFiles.set(p, new Uint8Array(0)); vfsTouch(p); return 1;
+    },
+    fileRenameTo: (recv: number, other: number) => {
+      const from = fileRecOf(recv).path;
+      const to = fileRecOf(other).path;
+      if (from === to) return 1;
+      const isFile = vfsFiles.has(from);
+      const isDir = vfsDirs.has(from);
+      if (!isFile && !isDir) return 0;
+      const parent = vfsParent(to);
+      if (parent === null || !vfsDirs.has(parent)) return 0;
+      if (isFile) {
+        vfsFiles.set(to, vfsFiles.get(from)!);
+        vfsFiles.delete(from);
+        const t = vfsTimes.get(from); vfsTimes.delete(from);
+        if (t !== undefined) vfsTimes.set(to, t);
+        return 1;
+      }
+      const prefix = from + "/";
+      for (const [k, v] of [...vfsFiles.entries()]) {
+        if (k.startsWith(prefix)) { vfsFiles.set(to + k.slice(from.length), v); vfsFiles.delete(k); }
+      }
+      for (const [k, v] of [...vfsTimes.entries()]) {
+        if (k.startsWith(prefix)) { vfsTimes.set(to + k.slice(from.length), v); vfsTimes.delete(k); }
+      }
+      for (const d of [...vfsDirs]) {
+        if (d === from || d.startsWith(prefix)) { vfsDirs.delete(d); vfsDirs.add(to + d.slice(from.length)); }
+      }
+      return 1;
+    },
+    fileListStr: (recv: number) => {
+      const p = fileRecOf(recv).path;
+      if (!vfsDirs.has(p)) return 0;
+      const names = new Set<string>();
+      const prefix = p === "/" ? "/" : p + "/";
+      for (const k of vfsFiles.keys()) if (k.startsWith(prefix)) names.add(k.slice(prefix.length).split("/")[0]);
+      for (const d of vfsDirs) if (d.startsWith(prefix) && d !== p) names.add(d.slice(prefix.length).split("/")[0]);
+      return allocStringArrayFromJs([...names].sort());
+    },
+    fileCanRead: (recv: number) => { const p = fileRecOf(recv).path; return vfsFiles.has(p) || vfsDirs.has(p) ? 1 : 0; },
+    fileCanWrite: (recv: number) => { const p = fileRecOf(recv).path; if (vfsFiles.has(p)) return 1; if (vfsDirs.has(p)) return 1; const par = vfsParent(p); return par !== null && vfsDirs.has(par) ? 1 : 0; },
+    fileCanExecute: (recv: number) => (vfsFiles.has(fileRecOf(recv).path) ? 1 : 0),
+    fileLastModified: (recv: number) => BigInt(vfsTimes.get(fileRecOf(recv).path) ?? 0),
+    fileToString: (recv: number) => allocStringFromJs(fileDisp(recv)),
+    fileEquals: (recv: number, other: number) => {
+      if (other === 0) return 0;
+      const o = HK.get(other);
+      return o && o.kind === "file" && (o.disp ?? o.path) === fileDisp(recv) ? 1 : 0;
+    },
+    fileHashCode: (recv: number) => javaStringHash(fileDisp(recv)),
+    fileCompareTo: (recv: number, other: number) => {
+      const a = fileDisp(recv);
+      const b = other !== 0 ? fileDisp(other) : "";
+      return a < b ? -1 : a > b ? 1 : 0;
+    },
+    fisInitPath: (recv: number, pathPtr: number) => {
+      const key = vfsAbs(readString(pathPtr));
+      const ok = fisOpen(key);
+      HK.set(recv, { kind: "fis", path: key, pos: 0, closed: !ok });
+    },
+    fisInitFile: (recv: number, fileRecv: number) => {
+      const key = fileRecOf(fileRecv).path;
+      const ok = fisOpen(key);
+      HK.set(recv, { kind: "fis", path: key, pos: 0, closed: !ok });
+    },
+    fisRead: (recv: number) => {
+      const s = st(recv, () => ({ kind: "fis", path: "/", pos: 0, closed: false }));
+      if (s.closed) { raiseExc("java/io/IOException"); return -1; }
+      const data = streamBytesOf(recv);
+      return s.pos < data.length ? data[s.pos++] : -1;
+    },
+    fisReadBytes: (recv: number, arr: number, off: number, len: number) => streamReadBytes(recv, arr, off, len),
+    fisReadAll: (recv: number, arr: number) => streamReadBytes(recv, arr, 0, readByteArray(arr).length),
+    fisAvailable: (recv: number) => {
+      const s = st(recv, () => ({ kind: "fis", path: "/", pos: 0, closed: false }));
+      return Math.max(0, streamBytesOf(recv).length - s.pos);
+    },
+    fisClose: (recv: number) => { const s = HK.get(recv); if (s) s.closed = true; },
+    fisSkip: (recv: number, n: bigint) => {
+      const s = st(recv, () => ({ kind: "fis", path: "/", pos: 0, closed: false }));
+      const data = streamBytesOf(recv);
+      const skip = Math.min(Number(n), Math.max(0, data.length - s.pos));
+      s.pos += Math.max(0, skip);
+      return BigInt(Math.max(0, skip));
+    },
+    fosInitPath: (recv: number, pathPtr: number) => {
+      const key = vfsAbs(readString(pathPtr));
+      const ok = fosOpen(key, false);
+      HK.set(recv, { kind: "fos", path: key, pos: 0, closed: !ok });
+    },
+    fosInitPathAppend: (recv: number, pathPtr: number, append: number) => {
+      const key = vfsAbs(readString(pathPtr));
+      const ap = append !== 0;
+      const ok = fosOpen(key, ap);
+      HK.set(recv, { kind: "fos", path: key, pos: ap ? vfsReadAll(key).length : 0, closed: !ok });
+    },
+    fosInitFile: (recv: number, fileRecv: number) => {
+      const key = fileRecOf(fileRecv).path;
+      const ok = fosOpen(key, false);
+      HK.set(recv, { kind: "fos", path: key, pos: 0, closed: !ok });
+    },
+    fosInitFileAppend: (recv: number, fileRecv: number, append: number) => {
+      const key = fileRecOf(fileRecv).path;
+      const ap = append !== 0;
+      const ok = fosOpen(key, ap);
+      HK.set(recv, { kind: "fos", path: key, pos: ap ? vfsReadAll(key).length : 0, closed: !ok });
+    },
+    fosWriteInt: (recv: number, b: number) => streamWriteBytes(recv, new Uint8Array([b & 0xff]), 0, 1),
+    fosWriteBytes: (recv: number, arr: number, off: number, len: number) => {
+      const bytes = readByteArray(arr);
+      streamWriteBytes(recv, bytes, off, len);
+    },
+    fosWriteAll: (recv: number, arr: number) => { const b = readByteArray(arr); streamWriteBytes(recv, b, 0, b.length); },
+    fosFlush: () => undefined,
+    fosClose: (recv: number) => { const s = HK.get(recv); if (s) s.closed = true; },
+    rafInitPath: (recv: number, pathPtr: number, modePtr: number) => {
+      const key = vfsAbs(readString(pathPtr));
+      const mode = readString(modePtr);
+      HK.set(recv, { kind: "raf", path: key, pos: 0, closed: false, writable: false });
+      rafOpen(recv, key, mode);
+    },
+    rafInitFile: (recv: number, fileRecv: number, modePtr: number) => {
+      const key = fileRecOf(fileRecv).path;
+      HK.set(recv, { kind: "raf", path: key, pos: 0, closed: false, writable: false });
+      rafOpen(recv, key, readString(modePtr));
+    },
+    rafRead: (recv: number) => {
+      const s = st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false }));
+      if (s.closed) { raiseExc("java/io/IOException"); return -1; }
+      const data = vfsReadAll(s.path as string);
+      return s.pos < data.length ? data[s.pos++] : -1;
+    },
+    rafReadBytes: (recv: number, arr: number, off: number, len: number) => {
+      const s = st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false }));
+      if (s.closed) { raiseExc("java/io/IOException"); return -1; }
+      const data = vfsReadAll(s.path as string);
+      if ((len | 0) === 0) return 0;
+      if (s.pos >= data.length) return -1;
+      const n = Math.min(len | 0, data.length - s.pos);
+      for (let i = 0; i < n; i++) dv().setInt8(arr + 12 + (off | 0) + i, data[s.pos + i]);
+      s.pos += n;
+      return n;
+    },
+    rafReadAll: (recv: number, arr: number) => {
+      const s2 = st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false }));
+      if (s2.closed) { raiseExc("java/io/IOException"); return -1; }
+      const len = readByteArray(arr).length;
+      const data = vfsReadAll(s2.path);
+      if (len === 0) return 0;
+      if (s2.pos >= data.length) return -1;
+      const n = Math.min(len, data.length - s2.pos);
+      for (let i = 0; i < n; i++) dv().setInt8(arr + 12 + i, data[s2.pos + i]);
+      s2.pos += n;
+      return n;
+    },
+    rafWriteInt: (recv: number, b: number) => {
+      const s = st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false }));
+      if (s.closed || !s.writable) { raiseExc("java/io/IOException"); return; }
+      vfsWriteAt(s.path as string, s.pos as number, new Uint8Array([b & 0xff]));
+      s.pos = (s.pos as number) + 1;
+    },
+    rafWriteBytes: (recv: number, arr: number, off: number, len: number) => {
+      const s = st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false }));
+      if (s.closed || !s.writable) { raiseExc("java/io/IOException"); return; }
+      const bytes = readByteArray(arr);
+      vfsWriteAt(s.path as string, s.pos as number, bytes.subarray(off | 0, (off | 0) + (len | 0)));
+      s.pos = (s.pos as number) + (len | 0);
+    },
+    rafWriteAll: (recv: number, arr: number) => {
+      const s2 = st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false }));
+      if (s2.closed || !s2.writable) { raiseExc("java/io/IOException"); return; }
+      const bytes = readByteArray(arr);
+      vfsWriteAt(s2.path, s2.pos, bytes);
+      s2.pos += bytes.length;
+    },
+    rafSeek: (recv: number, pos: bigint) => {
+      const s = st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false }));
+      if (s.closed || Number(pos) < 0) { raiseExc("java/io/IOException"); return; }
+      s.pos = Number(pos);
+    },
+    rafPos: (recv: number) => BigInt(st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false })).pos ?? 0),
+    rafLength: (recv: number) => BigInt(vfsReadAll(st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false })).path as string).length),
+    rafSetLength: (recv: number, len: bigint) => {
+      const s = st(recv, () => ({ kind: "raf", path: "/", pos: 0, closed: false, writable: false }));
+      if (s.closed || !s.writable) { raiseExc("java/io/IOException"); return; }
+      const key = s.path as string;
+      const n = Math.max(0, Number(len));
+      const cur = vfsReadAll(key);
+      if (cur.length !== n) {
+        const nxt = new Uint8Array(n);
+        nxt.set(cur.subarray(0, Math.min(cur.length, n)));
+        vfsFiles.set(key, nxt);
+        vfsTouch(key);
+      }
+    },
+    rafClose: (recv: number) => { const s = HK.get(recv); if (s) s.closed = true; },
+    // --- java.net.URL value semantics ---
+    urlInitSpec: (recv: number, specPtr: number) => { HK.set(recv, urlParse(readString(specPtr), null)); },
+    urlInit3: (recv: number, protoPtr: number, hostPtr: number, filePtr: number) => {
+      const file = readString(filePtr);
+      const q = file.indexOf("?");
+      HK.set(recv, {
+        kind: "url",
+        protocol: readString(protoPtr).toLowerCase(),
+        authority: readString(hostPtr),
+        userInfo: null,
+        host: readString(hostPtr),
+        port: -1,
+        hasAuthority: true,
+        path: q >= 0 ? file.slice(0, q) : file,
+        query: q >= 0 ? file.slice(q + 1) : null,
+        ref: null,
+      });
+    },
+    urlInitCtx: (recv: number, ctxRecv: number, specPtr: number) => {
+      const base = ctxRecv !== 0 ? urlRecOf(ctxRecv) : null;
+      HK.set(recv, urlParse(readString(specPtr), base));
+    },
+    urlGetProtocol: (recv: number) => allocStringFromJs(urlRecOf(recv).protocol),
+    urlGetHost: (recv: number) => allocStringFromJs(urlRecOf(recv).host),
+    urlGetPort: (recv: number) => urlRecOf(recv).port,
+    urlGetDefaultPort: (recv: number) => urlDefaultPort(urlRecOf(recv).protocol),
+    urlGetPath: (recv: number) => allocStringFromJs(urlRecOf(recv).path),
+    urlGetFile: (recv: number) => { const r = urlRecOf(recv); return allocStringFromJs(r.path + (r.query !== null ? "?" + r.query : "")); },
+    urlGetQuery: (recv: number) => { const q = urlRecOf(recv).query; return q === null ? 0 : allocStringFromJs(q); },
+    urlGetRef: (recv: number) => { const q = urlRecOf(recv).ref; return q === null ? 0 : allocStringFromJs(q); },
+    urlGetAuthority: (recv: number) => { const r = urlRecOf(recv); return r.hasAuthority ? allocStringFromJs(r.authority) : 0; },
+    urlGetUserInfo: (recv: number) => { const u = urlRecOf(recv).userInfo; return u === null ? 0 : allocStringFromJs(u); },
+    urlToString: (recv: number) => allocStringFromJs(urlExternal(urlRecOf(recv))),
+    urlEquals: (recv: number, other: number) => {
+      if (other === 0) return 0;
+      const o = HK.get(other);
+      return o && o.kind === "url" ? (urlKey(urlRecOf(recv)) === urlKey(o as UrlRec) ? 1 : 0) : 0;
+    },
+    urlHashCode: (recv: number) => javaStringHash(urlKey(urlRecOf(recv))),
+    urlSameFile: (recv: number, other: number) => {
+      if (other === 0) return 0;
+      const o = HK.get(other);
+      return o && o.kind === "url" ? (urlKey(urlRecOf(recv)) === urlKey(o as UrlRec) ? 1 : 0) : 0;
+    },
+    // --- java.awt value classes (heap fields at +8/+12) ---
+    pointInit: (recv: number) => { writeI32(recv + 8, 0); writeI32(recv + 12, 0); },
+    pointInitXY: (recv: number, x: number, y: number) => { writeI32(recv + 8, x | 0); writeI32(recv + 12, y | 0); },
+    pointInitPoint: (recv: number, src: number) => { writeI32(recv + 8, readI32(src + 8)); writeI32(recv + 12, readI32(src + 12)); },
+    pointMove: (recv: number, x: number, y: number) => { writeI32(recv + 8, x | 0); writeI32(recv + 12, y | 0); },
+    pointTranslate: (recv: number, dx: number, dy: number) => { writeI32(recv + 8, (readI32(recv + 8) + (dx | 0)) | 0); writeI32(recv + 12, (readI32(recv + 12) + (dy | 0)) | 0); },
+    pointGetLocation: (recv: number) => {
+      const p = allocObj(idByName.get("java/awt/Point") ?? 62, 16);
+      writeI32(p + 8, readI32(recv + 8)); writeI32(p + 12, readI32(recv + 12));
+      return p;
+    },
+    pointSetLocationXY: (recv: number, x: number, y: number) => { writeI32(recv + 8, x | 0); writeI32(recv + 12, y | 0); },
+    pointSetLocationPoint: (recv: number, src: number) => { writeI32(recv + 8, readI32(src + 8)); writeI32(recv + 12, readI32(src + 12)); },
+    pointSetLocationDD: (recv: number, x: number, y: number) => { writeI32(recv + 8, Math.trunc(x) | 0); writeI32(recv + 12, Math.trunc(y) | 0); },
+    pointGetX: (recv: number) => readI32(recv + 8),
+    pointGetY: (recv: number) => readI32(recv + 12),
+    pointEquals: (recv: number, other: number) => {
+      if (other === 0) return 0;
+      return readI32(recv + 8) === readI32(other + 8) && readI32(recv + 12) === readI32(other + 12) ? 1 : 0;
+    },
+    pointHashCode: (recv: number) => (31 * readI32(recv + 8) + readI32(recv + 12)) | 0,
+    pointToString: (recv: number) => allocStringFromJs(`java.awt.Point[x=${readI32(recv + 8)},y=${readI32(recv + 12)}]`),
+    dimInit: (recv: number) => { writeI32(recv + 8, 0); writeI32(recv + 12, 0); },
+    dimInitWH: (recv: number, w: number, h: number) => { writeI32(recv + 8, w | 0); writeI32(recv + 12, h | 0); },
+    dimInitDim: (recv: number, src: number) => { writeI32(recv + 8, readI32(src + 8)); writeI32(recv + 12, readI32(src + 12)); },
+    dimSetSizeWH: (recv: number, w: number, h: number) => { writeI32(recv + 8, w | 0); writeI32(recv + 12, h | 0); },
+    dimSetSizeDim: (recv: number, src: number) => { writeI32(recv + 8, readI32(src + 8)); writeI32(recv + 12, readI32(src + 12)); },
+    dimSetSizeDD: (recv: number, w: number, h: number) => { writeI32(recv + 8, Math.trunc(w) | 0); writeI32(recv + 12, Math.trunc(h) | 0); },
+    dimGetSize: (recv: number) => {
+      const p = allocObj(idByName.get("java/awt/Dimension") ?? 63, 16);
+      writeI32(p + 8, readI32(recv + 8)); writeI32(p + 12, readI32(recv + 12));
+      return p;
+    },
+    dimGetWidth: (recv: number) => readI32(recv + 8),
+    dimGetHeight: (recv: number) => readI32(recv + 12),
+    dimEquals: (recv: number, other: number) => {
+      if (other === 0) return 0;
+      return readI32(recv + 8) === readI32(other + 8) && readI32(recv + 12) === readI32(other + 12) ? 1 : 0;
+    },
+    dimHashCode: (recv: number) => (31 * readI32(recv + 8) + readI32(recv + 12)) | 0,
+    dimToString: (recv: number) => allocStringFromJs(`java.awt.Dimension[width=${readI32(recv + 8)},height=${readI32(recv + 12)}]`),
+    // --- networking bridge ---
+    raiseUnsupported: (msgPtr: number) => {
+      const cid = idByName.get("java/lang/UnsupportedOperationException") ?? 32;
+      const p = allocObj(cid, 16);
+      writeI32(p + 4, msgPtr | 0);
+      writeI32(EXC_CELL_ADDR, p);
+    },
+    urlOpenStream: (recv: number) => {
+      const ext = urlExternal(urlRecOf(recv));
+      const res = syncXhr("GET", ext, [], null, 0);
+      if (!res || res.status === 0) { raiseExcMsg("java/net/ConnectException", `failed to connect to ${ext}`); return 0; }
+      if (res.status >= 400) { raiseExcMsg("java/io/FileNotFoundException", `${ext} -> HTTP ${res.status}`); return 0; }
+      return allocBais(res.body);
+    },
+    urlOpenConnection: (recv: number) => {
+      const p = allocObj(idByName.get("java/net/HttpURLConnection") ?? 75, 16);
+      HK.set(p, freshConnRec(urlExternal(urlRecOf(recv))));
+      return p;
+    },
+    urlOpenConnectionProxy: (recv: number, _proxy: number) => {
+      const p = allocObj(idByName.get("java/net/HttpURLConnection") ?? 75, 16);
+      HK.set(p, freshConnRec(urlExternal(urlRecOf(recv))));
+      return p;
+    },
+    urlConnAlloc: (recv: number, urlPtr: number) => {
+      HK.set(recv, freshConnRec(urlExternal(urlRecOf(urlPtr))));
+    },
+    connConnect: (recv: number) => { connConnectImpl(recv); },
+    connGetInputStream: (recv: number) => {
+      connConnectImpl(recv);
+      const s = connRecOf(recv);
+      if (!s.connected) return 0;
+      if (s.status >= 400) { raiseExcMsg("java/io/FileNotFoundException", `${s.urlExt} -> HTTP ${s.status}`); return 0; }
+      return allocBais(s.respBody);
+    },
+    connGetErrorStream: (recv: number) => {
+      connConnectImpl(recv);
+      const s = connRecOf(recv);
+      return s.errorBody ? allocBais(s.errorBody) : 0;
+    },
+    connGetOutputStream: (recv: number) => {
+      const s = connRecOf(recv);
+      if (!s.doOutput) { raiseExcMsg("java/net/ProtocolException", "cannot write to a URLConnection that is not set to doOutput"); return 0; }
+      const p = allocObj(idByName.get("java/io/OutputStream") ?? 77, 16);
+      HK.set(p, { kind: "httpout", conn: recv, closed: false });
+      return p;
+    },
+    connGetURL: (recv: number) => allocUrlFromExt(connRecOf(recv).urlExt),
+    connGetResponseCode: (recv: number) => { connConnectImpl(recv); return connRecOf(recv).status; },
+    connGetResponseMessage: (recv: number) => { connConnectImpl(recv); return allocStringFromJs(connRecOf(recv).statusText); },
+    connSetRequestMethod: (recv: number, methodPtr: number) => {
+      const s = connRecOf(recv);
+      if (s.connected) { raiseExcMsg("java/net/ProtocolException", "cannot reset HTTP method after connect"); return; }
+      s.method = readString(methodPtr).toUpperCase();
+    },
+    connGetRequestMethod: (recv: number) => allocStringFromJs(connRecOf(recv).method),
+    connSetRequestProperty: (recv: number, keyPtr: number, valPtr: number) => {
+      const s = connRecOf(recv);
+      const k = readString(keyPtr);
+      s.headers = s.headers.filter(([h]) => h.toLowerCase() !== k.toLowerCase());
+      s.headers.push([k, readString(valPtr)]);
+    },
+    connAddRequestProperty: (recv: number, keyPtr: number, valPtr: number) => {
+      connRecOf(recv).headers.push([readString(keyPtr), readString(valPtr)]);
+    },
+    connGetRequestProperty: (recv: number, keyPtr: number) => {
+      const k = readString(keyPtr).toLowerCase();
+      const hit = connRecOf(recv).headers.find(([h]) => h.toLowerCase() === k);
+      return hit ? allocStringFromJs(hit[1]) : 0;
+    },
+    connSetDoOutput: (recv: number, v: number) => { connRecOf(recv).doOutput = v !== 0; },
+    connGetDoOutput: (recv: number) => (connRecOf(recv).doOutput ? 1 : 0),
+    connSetDoInput: (recv: number, v: number) => { connRecOf(recv).doInput = v !== 0; },
+    connSetUseCaches: (recv: number, v: number) => { connRecOf(recv).useCaches = v !== 0; },
+    connSetConnectTimeout: (recv: number, v: number) => { connRecOf(recv).connectTimeout = v | 0; },
+    connSetReadTimeout: (recv: number, v: number) => { connRecOf(recv).readTimeout = v | 0; },
+    connGetHeaderField: (recv: number, namePtr: number) => {
+      connConnectImpl(recv);
+      const v = connRecOf(recv).respHeaders.get(readString(namePtr).toLowerCase());
+      return v === undefined ? 0 : allocStringFromJs(v);
+    },
+    connGetHeaderFieldKey: (recv: number, n: number) => {
+      connConnectImpl(recv);
+      const entries = [...connRecOf(recv).respHeaders.entries()];
+      const i = n | 0;
+      return i >= 0 && i < entries.length ? allocStringFromJs(entries[i][0]) : 0;
+    },
+    connGetHeaderFieldAt: (recv: number, n: number) => {
+      connConnectImpl(recv);
+      const entries = [...connRecOf(recv).respHeaders.entries()];
+      const i = n | 0;
+      return i >= 0 && i < entries.length ? allocStringFromJs(entries[i][1]) : 0;
+    },
+    connGetHeaderFields: () => 0,
+    connGetContentType: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("content-type");
+      return v === undefined ? 0 : allocStringFromJs(v);
+    },
+    connGetContentLength: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("content-length");
+      if (v === undefined) return -1;
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) ? n | 0 : -1;
+    },
+    connGetContentLengthLong: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("content-length");
+      if (v === undefined) return BigInt(-1);
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) ? BigInt(n) : BigInt(-1);
+    },
+    connGetContentEncoding: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("content-encoding");
+      return v === undefined ? 0 : allocStringFromJs(v);
+    },
+    connGetLastModified: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("last-modified");
+      if (v === undefined) return BigInt(0);
+      const t = Date.parse(v);
+      return BigInt(Number.isFinite(t) ? t : 0);
+    },
+    connGetDate: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("date");
+      if (v === undefined) return BigInt(0);
+      const t = Date.parse(v);
+      return BigInt(Number.isFinite(t) ? t : 0);
+    },
+    connGetExpiration: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("expires");
+      if (v === undefined) return BigInt(0);
+      const t = Date.parse(v);
+      return BigInt(Number.isFinite(t) ? t : 0);
+    },
+    connDisconnect: (recv: number) => {
+      const s = connRecOf(recv);
+      s.connected = false; s.status = 0; s.statusText = "";
+      s.respHeaders = new Map(); s.respBody = new Uint8Array(0); s.errorBody = null;
+    },
+    connUsingProxy: () => 0,
+    httpGetInstanceFollowRedirects: () => 1,
+    httpSetInstanceFollowRedirects: () => undefined,
+    sockInitEmpty: (recv: number) => { HK.set(recv, freshSockRec()); },
+    sockInitHostPort: (recv: number, hostPtr: number, port: number) => {
+      HK.set(recv, freshSockRec());
+      sockConnectImpl(recv, readString(hostPtr), port | 0);
+    },
+    sockInitAddrPort: (recv: number, addrRecv: number, port: number) => {
+      HK.set(recv, freshSockRec());
+      const a = inetRecOf(addrRecv);
+      sockConnectImpl(recv, a.host, port | 0);
+    },
+    sockInitHostPortBind: (recv: number, hostPtr: number, port: number) => {
+      HK.set(recv, freshSockRec());
+      sockConnectImpl(recv, readString(hostPtr), port | 0);
+    },
+    sockInitAddrPortBind: (recv: number, addrRecv: number, port: number) => {
+      HK.set(recv, freshSockRec());
+      const a = inetRecOf(addrRecv);
+      sockConnectImpl(recv, a.host, port | 0);
+    },
+    sockConnectAddr: (recv: number, addrRecv: number) => {
+      const a = isaRecOf(addrRecv);
+      sockConnectImpl(recv, a.host, a.port | 0);
+    },
+    sockConnectAddrTimeout: (recv: number, addrRecv: number, _timeout: number) => {
+      const a = isaRecOf(addrRecv);
+      sockConnectImpl(recv, a.host, a.port | 0);
+    },
+    sockGetInputStream: (recv: number) => {
+      const s = sockRecOf(recv);
+      if (!s.connected) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return 0; }
+      const p = allocObj(idByName.get("java/io/InputStream") ?? 76, 16);
+      HK.set(p, { kind: "sockin", sock: recv, pos: 0, closed: false });
+      return p;
+    },
+    sockGetOutputStream: (recv: number) => {
+      const s = sockRecOf(recv);
+      if (!s.connected) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return 0; }
+      const p = allocObj(idByName.get("java/io/OutputStream") ?? 77, 16);
+      HK.set(p, { kind: "sockout", sock: recv, closed: false });
+      return p;
+    },
+    sockClose: (recv: number) => {
+      const s = sockRecOf(recv);
+      if (s.closed) return;
+      s.closed = true;
+      if (s.session) {
+        syncJson("POST", gatewayBase() + "/close", { session: s.session }, 5000);
+        s.session = null;
+      }
+    },
+    sockIsClosed: (recv: number) => (sockRecOf(recv).closed ? 1 : 0),
+    sockIsConnected: (recv: number) => (sockRecOf(recv).connected ? 1 : 0),
+    sockGetInetAddress: (recv: number) => {
+      const s = sockRecOf(recv);
+      return s.connected ? inetAlloc(s.host, resolveHostAddr(s.host)) : 0;
+    },
+    sockGetPort: (recv: number) => sockRecOf(recv).port | 0,
+    sockGetLocalPort: (recv: number) => sockRecOf(recv).port | 0,
+    sockGetRemoteSocketAddress: (recv: number) => {
+      const s = sockRecOf(recv);
+      return isaAlloc(s.host, resolveHostAddr(s.host), s.port);
+    },
+    sockSetTcpNoDelay: () => undefined,
+    sockSetSoTimeout: (recv: number, v: number) => { sockRecOf(recv).soTimeout = v | 0; },
+    sockShutdownInput: (recv: number) => { sockRecOf(recv).shutdownIn = true; },
+    sockShutdownOutput: (recv: number) => { sockRecOf(recv).shutdownOut = true; },
+    sockToString: (recv: number) => {
+      const s = sockRecOf(recv);
+      return allocStringFromJs(`Socket[addr=${s.host},port=${s.port}]`);
+    },
+    inetGetByName: (hostPtr: number) => {
+      const h = readString(hostPtr);
+      if (h === "") { raiseExcMsg("java/net/UnknownHostException", "empty host name"); return 0; }
+      return inetAlloc(h, resolveHostAddr(h));
+    },
+    inetGetLocalHost: () => inetAlloc("localhost", "127.0.0.1"),
+    inetGetHostName: (recv: number) => allocStringFromJs(inetRecOf(recv).host),
+    inetGetHostAddress: (recv: number) => allocStringFromJs(inetRecOf(recv).addr),
+    inetToString: (recv: number) => {
+      const a = inetRecOf(recv);
+      return allocStringFromJs(a.host === a.addr ? a.addr : `${a.host}/${a.addr}`);
+    },
+    inetEquals: (recv: number, other: number) => {
+      if (other === 0) return 0;
+      const o = HK.get(other);
+      return o && o.kind === "inet" && o.addr === inetRecOf(recv).addr ? 1 : 0;
+    },
+    inetHashCode: (recv: number) => javaStringHash(inetRecOf(recv).addr),
+    isaInitHostPort: (recv: number, hostPtr: number, port: number) => {
+      const h = readString(hostPtr);
+      HK.set(recv, { kind: "isa", host: h, addr: resolveHostAddr(h), port: port | 0 });
+    },
+    isaInitAddrPort: (recv: number, addrRecv: number, port: number) => {
+      const a = inetRecOf(addrRecv);
+      HK.set(recv, { kind: "isa", host: a.host, addr: a.addr, port: port | 0 });
+    },
+    isaInitPort: (recv: number, port: number) => {
+      HK.set(recv, { kind: "isa", host: "localhost", addr: "127.0.0.1", port: port | 0 });
+    },
+    isaGetHostString: (recv: number) => allocStringFromJs(isaRecOf(recv).host),
+    isaGetHostName: (recv: number) => {
+      const a = isaRecOf(recv);
+      return allocStringFromJs(isIpv4Literal(a.host) ? a.addr : a.host);
+    },
+    isaGetPort: (recv: number) => isaRecOf(recv).port | 0,
+    isaToString: (recv: number) => {
+      const a = isaRecOf(recv);
+      return allocStringFromJs(a.host === a.addr ? `${a.addr}:${a.port}` : `${a.host}/${a.addr}:${a.port}`);
+    },
+
     breaderInit: (recv: number, reader: number) => { HK.set(recv, { kind: "breader", src: reader | 0, buf: "", pos: 0, eof: false }); },
     breaderReadLine: (recv: number) => {
       const s = st(recv, () => ({ kind: "breader", src: 0, buf: "", pos: 0, eof: true }));

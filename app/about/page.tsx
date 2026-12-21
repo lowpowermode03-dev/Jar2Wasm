@@ -1,3 +1,5 @@
+import { buildInfo } from "@/lib/backends";
+
 export const metadata = { title: "About — Jar2Wasm" };
 
 export default function AboutPage() {
@@ -8,6 +10,10 @@ export default function AboutPage() {
         Jar2Wasm is a browser-based engineering tool that converts Java <span className="mono">.jar</span> files and
         supported <span className="mono">.zip</span> packages into runnable WebAssembly-powered web applications —
         entirely on your machine, with no uploads, accounts, or paid APIs.
+      </p>
+
+      <p className="small muted mono">
+        Jar2Wasm {buildInfo().jar2wasm} · translator {buildInfo().translator} · TeaVM: {buildInfo().teavm}
       </p>
 
       <h2>What it does</h2>
@@ -40,6 +46,15 @@ export default function AboutPage() {
         + arrays + switch, invokedynamic string concatenation, resources, native-lib rejection, existing-WASM and
         source-project packages, corrupted archives) are exercised by an automated test suite, and the runnable samples&rsquo;
         expected outputs were cross-checked against a real JVM before being encoded as expectations.
+      </p>
+
+      <h2>Backends &amp; verification</h2>
+      <p>
+        Five backends are registered and assessed for every package: the native bytecode translator (strategy B), the
+        existing-WASM packager (C), the report/migration backend (D), TeaVM, and JVM-in-WebAssembly. The last two are
+        shown honestly as unavailable in this browser build — both need a JVM to run, and pretending otherwise would be
+        fake. Every produced artifact then goes through a verification center that re-opens the ZIP and validates its
+        contents before success is declared; stage timings and toolchain versions are recorded for reproducibility.
       </p>
 
       <h2>Principles</h2>

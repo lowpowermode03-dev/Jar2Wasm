@@ -137,6 +137,471 @@ export const RUNTIME_JS_SOURCE = String.raw`
       if (v === undefined) { v = init(); HK.set(ptr, v); }
       return v;
     }
+    // ---- in-memory VFS backing java.io.File* (mirrors lib/host.ts) ----
+    var vfsFiles = new Map();
+    var vfsDirs = new Set(["/"]);
+    var vfsTimes = new Map();
+    function vfsNorm(p) {
+      var parts = [];
+      var segs = p.split(String.fromCharCode(92)).join("/").split("/");
+      for (var i = 0; i < segs.length; i++) {
+        var seg = segs[i];
+        if (seg === "" || seg === ".") continue;
+        if (seg === "..") { parts.pop(); continue; }
+        parts.push(seg);
+      }
+      return parts.join("/");
+    }
+    function vfsAbs(p) { var n = vfsNorm(p); return n === "" ? "/" : "/" + n; }
+    function vfsDisp(p) {
+      if (p === "") return "";
+      var bs = String.fromCharCode(92);
+      var q = p.split(bs).join("/");
+      var absolute = q.charAt(0) === "/";
+      var out = [];
+      var segs = q.split("/");
+      for (var i = 0; i < segs.length; i++) {
+        var seg = segs[i];
+        if (seg === "" || seg === ".") continue;
+        if (seg === "..") {
+          if (out.length > 0 && out[out.length - 1] !== "..") out.pop();
+          else if (!absolute) out.push("..");
+          continue;
+        }
+        out.push(seg);
+      }
+      var joined = out.join("/");
+      if (absolute) return joined === "" ? "/" : "/" + joined;
+      return joined === "" ? "." : joined;
+    }
+    function dispParent(disp) {
+      if (disp === "/" || disp === "") return null;
+      var i = disp.lastIndexOf("/");
+      if (i < 0) return null;
+      return i === 0 ? "/" : disp.slice(0, i);
+    }
+    function dispBase(disp) {
+      if (disp === "/" || disp === "") return "";
+      return disp.slice(disp.lastIndexOf("/") + 1);
+    }
+    function fileDisp(recv) {
+      var r = fileRecOf(recv);
+      return r.disp !== undefined ? r.disp : r.path;
+    }
+    function vfsParent(abs) {
+      if (abs === "/") return null;
+      var i = abs.lastIndexOf("/");
+      return i <= 0 ? "/" : abs.slice(0, i);
+    }
+    function vfsBaseName(abs) { return abs === "/" ? "" : abs.slice(abs.lastIndexOf("/") + 1); }
+    function vfsTouch(abs) { vfsTimes.set(abs, Date.now()); }
+    function vfsReadAll(abs) { var v = vfsFiles.get(abs); return v === undefined ? new Uint8Array(0) : v; }
+    function vfsWriteAt(abs, pos, bytes) {
+      var cur = vfsFiles.get(abs);
+      if (cur === undefined) cur = new Uint8Array(0);
+      var end = pos + bytes.length;
+      if (cur.length < end) { var nxt = new Uint8Array(end); nxt.set(cur); cur = nxt; }
+      cur.set(bytes, pos);
+      vfsFiles.set(abs, cur);
+      vfsTouch(abs);
+    }
+    function vfsEnsureDir(abs) {
+      var cur = "";
+      var segs = abs.split("/").filter(function (x) { return x.length > 0; });
+      for (var i = 0; i < segs.length; i++) { cur += "/" + segs[i]; vfsDirs.add(cur); }
+    }
+    function rafOpen(recv, abs, mode) {
+      var s = HK.get(recv);
+      if (mode === "r") {
+        s.writable = false;
+        if (!vfsFiles.has(abs)) { raiseExc("java/io/FileNotFoundException"); s.closed = true; }
+        return;
+      }
+      if (mode === "rw" || mode === "rws" || mode === "rwds") {
+        s.writable = true;
+        var parent = vfsParent(abs);
+        if (vfsDirs.has(abs) || (parent !== null && !vfsDirs.has(parent))) { raiseExc("java/io/FileNotFoundException"); s.closed = true; return; }
+        if (!vfsFiles.has(abs)) vfsFiles.set(abs, new Uint8Array(0));
+        vfsTouch(abs);
+        return;
+      }
+      raiseExc("java/lang/IllegalArgumentException");
+      s.closed = true;
+    }
+    function fileRecOf(recv) { return st(recv, function () { return { kind: "file", path: "/" }; }); }
+    function fileAlloc(pathAbs, disp) {
+      var p = allocObj(idByName.get("java/io/File") || 57, 16);
+      HK.set(p, { kind: "file", path: pathAbs, disp: disp !== undefined ? disp : pathAbs });
+      return p;
+    }
+    function streamBytesOf(recv) {
+      var s = HK.get(recv);
+      if (!s) return new Uint8Array(0);
+      if (s.kind === "bais") return s.bytes;
+      if (s.kind === "fis") return vfsReadAll(s.path);
+      if (s.kind === "sockin") { sockEnsureData(recv); return sockRecOf(s.sock).inbox; }
+      return new Uint8Array(0);
+    }
+    function streamReadBytes(recv, arr, off, len) {
+      var s = st(recv, function () { return { kind: "fis", path: "/", pos: 0, closed: false }; });
+      if (s.closed) { raiseExc("java/io/IOException"); return -1; }
+      var data = streamBytesOf(recv);
+      if ((len | 0) === 0) return 0;
+      if (s.pos >= data.length) return -1;
+      var n = Math.min(len | 0, data.length - s.pos);
+      for (var i = 0; i < n; i++) dv().setInt8(arr + 12 + (off | 0) + i, data[s.pos + i]);
+      s.pos += n;
+      return n;
+    }
+    function streamWriteBytes(recv, bytes, off, len) {
+      var s = st(recv, function () { return { kind: "fos", path: "/", pos: 0, closed: false }; });
+      if (s.closed) { raiseExc("java/io/IOException"); return; }
+      var chunk = bytes.subarray(off | 0, (off | 0) + (len | 0));
+      if (s.kind === "baos") { for (var i = 0; i < chunk.length; i++) s.bytes.push(chunk[i]); return; }
+      if (s.kind === "sockout") {
+        var srec = sockRecOf(s.sock);
+        if (!srec.session) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return; }
+        for (var j = 0; j < chunk.length; j++) srec.outbox.push(chunk[j]);
+        sockFlush(s.sock);
+        return;
+      }
+      if (s.kind === "httpout") {
+        var c = connRecOf(s.conn);
+        for (var k = 0; k < chunk.length; k++) c.bodyOut.push(chunk[k]);
+        return;
+      }
+      if (s.kind !== "fos") return;
+      vfsWriteAt(s.path, s.pos, chunk);
+      s.pos = s.pos + chunk.length;
+    }
+    function fosOpen(abs, append) {
+      var parent = vfsParent(abs);
+      if (vfsDirs.has(abs) || (parent !== null && !vfsDirs.has(parent))) { raiseExc("java/io/FileNotFoundException"); return false; }
+      if (!append || !vfsFiles.has(abs)) vfsFiles.set(abs, append ? vfsReadAll(abs) : new Uint8Array(0));
+      vfsTouch(abs);
+      return true;
+    }
+    function fisOpen(abs) {
+      if (!vfsFiles.has(abs)) { raiseExc("java/io/FileNotFoundException"); return false; }
+      return true;
+    }
+    // ---- java.net.URL value semantics (mirrors lib/host.ts) ----
+    function urlResolveDots(path) {
+      var leading = path.charAt(0) === "/";
+      var out = [];
+      var segs = path.split("/");
+      for (var i = 0; i < segs.length; i++) {
+        var seg = segs[i];
+        if (seg === "" || seg === ".") continue;
+        if (seg === "..") { out.pop(); continue; }
+        out.push(seg);
+      }
+      return (leading ? "/" : "") + out.join("/") + (path.charAt(path.length - 1) === "/" && out.length > 0 ? "/" : "");
+    }
+    function urlParse(specIn, base) {
+      var spec = specIn;
+      var ref = null;
+      var hash = spec.indexOf("#");
+      if (hash >= 0) { ref = spec.slice(hash + 1) || null; spec = spec.slice(0, hash); }
+      var colon = spec.indexOf(":");
+      var schemeOk = false;
+      if (colon > 0) {
+        schemeOk = true;
+        for (var i = 0; i < colon; i++) {
+          var c = spec.charCodeAt(i);
+          var digit = c >= 48 && c <= 57;
+          var alpha = (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+          var extra = c === 43 || c === 45 || c === 46;
+          if (i === 0 && !alpha) { schemeOk = false; break; }
+          if (!alpha && !digit && !extra) { schemeOk = false; break; }
+        }
+        if (schemeOk && spec.indexOf("/") >= 0 && spec.indexOf("/") < colon) schemeOk = false;
+      }
+      var scheme = schemeOk ? spec.slice(0, colon).toLowerCase() : "";
+      var looksScheme = schemeOk && (!base || scheme !== base.protocol || spec.slice(colon + 1, colon + 3) === "//");
+      var protocol = "", authority = "", userInfo = null, host = "", port = -1, hasAuthority = false;
+      var rest = spec;
+      if (looksScheme) {
+        protocol = scheme;
+        rest = spec.slice(colon + 1);
+      } else if (base) {
+        protocol = base.protocol; authority = base.authority; userInfo = base.userInfo;
+        host = base.host; port = base.port; hasAuthority = base.hasAuthority;
+      }
+      if (rest.slice(0, 2) === "//") {
+        hasAuthority = true;
+        var after = rest.slice(2);
+        var end = after.length;
+        var probes = ["/", "?", "#"];
+        for (var pi = 0; pi < probes.length; pi++) { var ix = after.indexOf(probes[pi]); if (ix >= 0 && ix < end) end = ix; }
+        authority = after.slice(0, end);
+        rest = after.slice(end);
+        var at = authority.lastIndexOf("@");
+        var hostPort = authority;
+        if (at >= 0) { userInfo = authority.slice(0, at); hostPort = authority.slice(at + 1); }
+        var colon2 = hostPort.lastIndexOf(":");
+        var portStr = colon2 >= 0 ? hostPort.slice(colon2 + 1) : "";
+        var digits = portStr.length > 0;
+        for (var di = 0; di < portStr.length; di++) { var dc = portStr.charCodeAt(di); if (dc < 48 || dc > 57) digits = false; }
+        if (colon2 >= 0 && digits) { host = hostPort.slice(0, colon2); port = parseInt(portStr, 10); }
+        else { host = hostPort; port = -1; }
+      }
+      var query = null;
+      var q = rest.indexOf("?");
+      var pathPart = rest;
+      if (q >= 0) { query = rest.slice(q + 1); pathPart = rest.slice(0, q); }
+      var path = pathPart;
+      if (!looksScheme && base && rest.slice(0, 2) !== "//") {
+        if (pathPart === "") {
+          path = base.path;
+          if (query === null) query = base.query;
+        } else if (pathPart.charAt(0) !== "/") {
+          var bp = base.path || "";
+          var cut = bp.lastIndexOf("/");
+          path = (cut >= 0 ? bp.slice(0, cut + 1) : "") + pathPart;
+        }
+        path = urlResolveDots(path);
+      }
+      return { kind: "url", protocol: protocol, authority: authority, userInfo: userInfo, host: host, port: port, hasAuthority: hasAuthority, path: path, query: query, ref: ref };
+    }
+    function urlDefaultPort(protocol) {
+      switch (protocol) {
+        case "http": return 80;
+        case "https": return 443;
+        case "ftp": return 21;
+        case "gopher": return 70;
+        default: return -1;
+      }
+    }
+    function urlExternal(r) {
+      var s = r.protocol + ":";
+      if (r.hasAuthority) s += "//" + r.authority;
+      s += r.path;
+      if (r.query !== null) s += "?" + r.query;
+      if (r.ref !== null) s += "#" + r.ref;
+      return s;
+    }
+    function urlKey(r) {
+      var port = r.port >= 0 ? r.port : urlDefaultPort(r.protocol);
+      var auth = r.hasAuthority ? "//" + (r.userInfo !== null ? r.userInfo + "@" : "") + r.host.toLowerCase() + ":" + port : "";
+      return r.protocol.toLowerCase() + ":" + auth + r.path + (r.query !== null ? "?" + r.query : "");
+    }
+    function urlRecOf(recv) {
+      return st(recv, function () { return { kind: "url", protocol: "", authority: "", userInfo: null, host: "", port: -1, hasAuthority: false, path: "", query: null, ref: null }; });
+    }
+    function javaStringHash(s) {
+      var h = 0;
+      for (var i = 0; i < s.length; i++) h = (31 * h + s.charCodeAt(i)) | 0;
+      return h;
+    }
+
+    // ---- networking bridge: synchronous HTTP + socket gateway (mirrors lib/host.ts) ----
+    function raiseExcMsg(name, msg) {
+      var cid = idByName.get(name) || 15;
+      var p = allocObj(cid, 16);
+      writeI32(p + 4, allocStringFromJs(msg));
+      writeI32(EXC_CELL_ADDR, p);
+    }
+    function syncXhr(method, url, headers, body, timeoutMs) {
+      var XHR = typeof XMLHttpRequest !== "undefined" ? XMLHttpRequest : null;
+      if (!XHR) return null;
+      try {
+        var xhr = new XHR();
+        xhr.open(method, url, false);
+        xhr.responseType = "arraybuffer";
+        for (var i = 0; i < headers.length; i++) { try { xhr.setRequestHeader(headers[i][0], headers[i][1]); } catch (e1) { } }
+        if (timeoutMs > 0) { try { xhr.timeout = timeoutMs; } catch (e2) { } }
+        xhr.send(body || null);
+        var resp = xhr.response;
+        var bytes;
+        try { bytes = new Uint8Array(resp); } catch (e5) { bytes = new Uint8Array(0); }
+        var headersText = "";
+        try { headersText = xhr.getAllResponseHeaders() || ""; } catch (e3) { headersText = ""; }
+        return { status: xhr.status | 0, statusText: String(xhr.statusText || ""), headersText: headersText, body: bytes };
+      } catch (e4) {
+        return null;
+      }
+    }
+    function parseHeaderBlock(text) {
+      var map = new Map();
+      var lines = text.split(String.fromCharCode(10));
+      for (var li = 0; li < lines.length; li++) {
+        var line = lines[li];
+        if (line.charCodeAt(line.length - 1) === 13) line = line.slice(0, -1);
+        var i = line.indexOf(":");
+        if (i <= 0) continue;
+        var k = line.slice(0, i).trim().toLowerCase();
+        var v = line.slice(i + 1).trim();
+        var prev = map.get(k);
+        map.set(k, prev === undefined ? v : prev + ", " + v);
+      }
+      return map;
+    }
+    function b64encode(bytes) {
+      var s = "";
+      var CH = 0x8000;
+      for (var i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      return btoa(s);
+    }
+    function b64decode(text) {
+      var bin = atob(text);
+      var out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    function gatewayToken() {
+      try {
+        var t = globalThis.__JAR2WASM_SOCKET_GATEWAY_TOKEN__;
+        return typeof t === "string" ? t : "";
+      } catch (e) { return ""; }
+    }
+    function syncJson(method, url, obj, timeoutMs) {
+      var hasBody = obj !== undefined;
+      var body = hasBody ? new TextEncoder().encode(JSON.stringify(obj)) : null;
+      var hdrs = hasBody ? [["Content-Type", "application/json"], ["Accept", "application/json"]] : [["Accept", "application/json"]];
+      var tok = gatewayToken();
+      if (tok) hdrs.push(["X-Jar2Wasm-Gateway-Token", tok]);
+      var res = syncXhr(method, url, hdrs, body, timeoutMs);
+      if (!res) return null;
+      var json = null;
+      try { json = JSON.parse(new TextDecoder().decode(res.body)); } catch (e) { json = null; }
+      return { status: res.status, json: json };
+    }
+    function gatewayBase() {
+      try {
+        var g = globalThis.__JAR2WASM_SOCKET_GATEWAY__;
+        if (typeof g !== "string") return "";
+        while (g.length > 0 && g.charAt(g.length - 1) === "/") g = g.slice(0, -1);
+        return g;
+      } catch (e) { return ""; }
+    }
+    function allocBais(bytes) {
+      var p = allocObj(idByName.get("java/io/ByteArrayInputStream") || 18, 16);
+      HK.set(p, { kind: "bais", bytes: bytes, pos: 0, closed: false });
+      return p;
+    }
+    function allocUrlFromExt(ext) {
+      var p = allocObj(idByName.get("java/net/URL") || 61, 16);
+      HK.set(p, urlParse(ext, null));
+      return p;
+    }
+    function freshConnRec(urlExt) {
+      return { kind: "urlconn", urlExt: urlExt, method: "GET", headers: [], doOutput: false, doInput: true, useCaches: true, bodyOut: [], connected: false, status: 0, statusText: "", respHeaders: new Map(), respBody: new Uint8Array(0), errorBody: null, connectTimeout: 0, readTimeout: 0 };
+    }
+    function connRecOf(recv) { return st(recv, function () { return freshConnRec(""); }); }
+    function connConnectImpl(recv) {
+      var s = connRecOf(recv);
+      if (s.connected) return;
+      var headers = s.headers.slice();
+      var body = null;
+      if (s.doOutput) {
+        body = Uint8Array.from(s.bodyOut);
+        var hasCt = false;
+        for (var i = 0; i < headers.length; i++) if (headers[i][0].toLowerCase() === "content-type") hasCt = true;
+        if (!hasCt) headers.push(["Content-Type", "application/octet-stream"]);
+      }
+      var res = syncXhr(s.method, s.urlExt, headers, body, Math.max(s.connectTimeout, s.readTimeout));
+      if (!res || res.status === 0) { raiseExcMsg("java/net/ConnectException", "failed to connect to " + s.urlExt); return; }
+      s.status = res.status;
+      s.statusText = res.statusText;
+      s.respHeaders = parseHeaderBlock(res.headersText);
+      if (res.status >= 400) { s.errorBody = res.body; s.respBody = new Uint8Array(0); }
+      else s.respBody = res.body;
+      s.connected = true;
+    }
+    function freshSockRec() {
+      return { kind: "socket", host: "", port: 0, session: null, inbox: new Uint8Array(0), outbox: [], closed: false, connected: false, shutdownIn: false, shutdownOut: false, soTimeout: 0 };
+    }
+    function sockRecOf(recv) { return st(recv, function () { return freshSockRec(); }); }
+    function sockConnectImpl(recv, host, port) {
+      var s = sockRecOf(recv);
+      s.host = host; s.port = port | 0;
+      var gw = gatewayBase();
+      if (gw === "") {
+        raiseExcMsg("java/net/SocketException", "no socket gateway configured: raw TCP cannot run in a browser tab; run gateway/socket-gateway.mjs and set __JAR2WASM_SOCKET_GATEWAY__");
+        return;
+      }
+      var res = syncJson("POST", gw + "/connect", { host: host, port: s.port }, 15000);
+      if (res && res.status === 401) {
+        raiseExcMsg("java/net/SocketException", "socket gateway rejected the configured token (HTTP 401); check Config -> Networking -> Socket gateway token");
+        return;
+      }
+      if (!res || res.status !== 200 || !res.json || typeof res.json.session !== "string") {
+        raiseExcMsg("java/net/ConnectException", "gateway could not connect to " + host + ":" + s.port);
+        return;
+      }
+      s.session = res.json.session;
+      s.connected = true;
+    }
+    function sockFlush(recv) {
+      var s = sockRecOf(recv);
+      if (!s.session || s.outbox.length === 0) return;
+      var data = b64encode(Uint8Array.from(s.outbox));
+      s.outbox = [];
+      var res = syncJson("POST", gatewayBase() + "/send", { session: s.session, data: data }, 15000);
+      if (!res || res.status !== 200) raiseExcMsg("java/net/SocketException", "socket gateway send failed");
+    }
+    function sockPollRound(s, waitMs) {
+      if (!s.session) return false;
+      var gw = gatewayBase();
+      var res = syncJson("GET", gw + "/recv?session=" + encodeURIComponent(s.session) + "&timeout=" + waitMs, undefined, 0);
+      if (!res || res.status !== 200 || !res.json) { s.closed = true; return false; }
+      if (typeof res.json.data === "string" && res.json.data.length > 0) {
+        var chunk = b64decode(res.json.data);
+        var merged = new Uint8Array(s.inbox.length + chunk.length);
+        merged.set(s.inbox); merged.set(chunk, s.inbox.length);
+        s.inbox = merged;
+      }
+      if (res.json.closed) s.closed = true;
+      return true;
+    }
+    function sockEnsureData(streamRecv) {
+      var stRec = HK.get(streamRecv);
+      if (!stRec || stRec.kind !== "sockin") return;
+      var s = sockRecOf(stRec.sock);
+      var start = Date.now();
+      while (stRec.pos >= s.inbox.length) {
+        if (s.closed || s.session === null || s.shutdownIn) break;
+        var timeout = s.soTimeout | 0;
+        var waitMs = 25000;
+        if (timeout > 0) {
+          var remaining = timeout - (Date.now() - start);
+          if (remaining <= 0) { raiseExcMsg("java/net/SocketTimeoutException", "read timed out"); break; }
+          if (remaining < waitMs) waitMs = remaining;
+        }
+        if (!sockPollRound(s, waitMs)) break;
+      }
+    }
+    function isIpv4Literal(h) {
+      var parts = h.split(".");
+      if (parts.length !== 4) return false;
+      for (var i = 0; i < parts.length; i++) {
+        var p = parts[i];
+        if (p.length === 0 || p.length > 3) return false;
+        var n = 0;
+        for (var j = 0; j < p.length; j++) { var c = p.charCodeAt(j); if (c < 48 || c > 57) return false; n = n * 10 + (c - 48); }
+        if (n > 255) return false;
+      }
+      return true;
+    }
+    function resolveHostAddr(host) {
+      if (isIpv4Literal(host)) return host;
+      if (host.toLowerCase() === "localhost") return "127.0.0.1";
+      return host;
+    }
+    function inetAlloc(host, addr) {
+      var p = allocObj(idByName.get("java/net/InetAddress") || 72, 16);
+      HK.set(p, { kind: "inet", host: host, addr: addr });
+      return p;
+    }
+    function inetRecOf(recv) { return st(recv, function () { return { kind: "inet", host: "", addr: "" }; }); }
+    function isaAlloc(host, addr, port) {
+      var p = allocObj(idByName.get("java/net/InetSocketAddress") || 73, 16);
+      HK.set(p, { kind: "isa", host: host, addr: addr, port: port });
+      return p;
+    }
+    function isaRecOf(recv) { return st(recv, function () { return { kind: "isa", host: "", addr: "", port: 0 }; }); }
+
     function allocObj(cid, size) {
       var p = alloc(size || 16);
       writeI32(p, cid);
@@ -1506,6 +1971,566 @@ export const RUNTIME_JS_SOURCE = String.raw`
         sbWrite(p, st(recv, function () { return { kind: "swriter", text: "" }; }).text);
         return p;
       },
+      // --- java.io.File family (in-memory VFS; mirrors lib/host.ts) ---
+      fileInitPath: function (recv, pathPtr) {
+        var d = vfsDisp(readString(pathPtr));
+        HK.set(recv, { kind: "file", path: vfsAbs(d), disp: d });
+      },
+      fileInitParentChild: function (recv, parentPtr, childPtr) {
+        var parent = readString(parentPtr);
+        var child = readString(childPtr);
+        var bs = String.fromCharCode(92);
+        var joined = child.charAt(0) === "/" || child.charAt(0) === bs ? child : parent === "" ? child : parent + "/" + child;
+        var d = vfsDisp(joined);
+        HK.set(recv, { kind: "file", path: vfsAbs(d), disp: d });
+      },
+      fileInitParentFileChild: function (recv, parentRecv, childPtr) {
+        var parent = fileDisp(parentRecv);
+        var child = readString(childPtr);
+        var bs = String.fromCharCode(92);
+        var joined = child.charAt(0) === "/" || child.charAt(0) === bs ? child : parent === "" ? child : parent + "/" + child;
+        var d = vfsDisp(joined);
+        HK.set(recv, { kind: "file", path: vfsAbs(d), disp: d });
+      },
+      fileGetPath: function (recv) { return allocStringFromJs(fileDisp(recv)); },
+      fileGetName: function (recv) { return allocStringFromJs(dispBase(fileDisp(recv))); },
+      fileGetParent: function (recv) { var par = dispParent(fileDisp(recv)); return par === null ? 0 : allocStringFromJs(par); },
+      fileGetParentFile: function (recv) { var par = dispParent(fileDisp(recv)); return par === null ? 0 : fileAlloc(vfsAbs(par), par); },
+      fileGetAbsPath: function (recv) { return allocStringFromJs(fileRecOf(recv).path); },
+      fileExists: function (recv) { var pp = fileRecOf(recv).path; return vfsFiles.has(pp) || vfsDirs.has(pp) ? 1 : 0; },
+      fileIsFile: function (recv) { return vfsFiles.has(fileRecOf(recv).path) ? 1 : 0; },
+      fileIsDirectory: function (recv) { return vfsDirs.has(fileRecOf(recv).path) ? 1 : 0; },
+      fileLength: function (recv) { return BigInt(vfsReadAll(fileRecOf(recv).path).length); },
+      fileDelete: function (recv) {
+        var pp = fileRecOf(recv).path;
+        if (vfsFiles.has(pp)) { vfsFiles.delete(pp); vfsTimes.delete(pp); return 1; }
+        if (pp !== "/" && vfsDirs.has(pp)) {
+          var prefix = pp + "/";
+          var hit = false;
+          vfsFiles.forEach(function (v, k) { if (k.indexOf(prefix) === 0) hit = true; });
+          vfsDirs.forEach(function (d) { if (d !== pp && d.indexOf(prefix) === 0) hit = true; });
+          if (hit) return 0;
+          vfsDirs.delete(pp); vfsTimes.delete(pp); return 1;
+        }
+        return 0;
+      },
+      fileMkdir: function (recv) {
+        var pp = fileRecOf(recv).path;
+        var parent = vfsParent(pp);
+        if (vfsDirs.has(pp) || vfsFiles.has(pp) || parent === null || !vfsDirs.has(parent)) return 0;
+        vfsDirs.add(pp); vfsTouch(pp); return 1;
+      },
+      fileMkdirs: function (recv) {
+        var pp = fileRecOf(recv).path;
+        var existed = vfsDirs.has(pp) || vfsFiles.has(pp);
+        vfsEnsureDir(pp);
+        vfsTouch(pp);
+        return existed ? 0 : 1;
+      },
+      fileCreateNewFile: function (recv) {
+        var pp = fileRecOf(recv).path;
+        if (vfsFiles.has(pp) || vfsDirs.has(pp)) return 0;
+        var parent = vfsParent(pp);
+        if (parent === null || !vfsDirs.has(parent)) { raiseExc("java/io/IOException"); return 0; }
+        vfsFiles.set(pp, new Uint8Array(0)); vfsTouch(pp); return 1;
+      },
+      fileRenameTo: function (recv, other) {
+        var from = fileRecOf(recv).path;
+        var to = fileRecOf(other).path;
+        if (from === to) return 1;
+        var isFile = vfsFiles.has(from);
+        var isDir = vfsDirs.has(from);
+        if (!isFile && !isDir) return 0;
+        var parent = vfsParent(to);
+        if (parent === null || !vfsDirs.has(parent)) return 0;
+        if (isFile) {
+          vfsFiles.set(to, vfsFiles.get(from));
+          vfsFiles.delete(from);
+          var t = vfsTimes.get(from); vfsTimes.delete(from);
+          if (t !== undefined) vfsTimes.set(to, t);
+          return 1;
+        }
+        var prefix = from + "/";
+        var fileMoves = [];
+        vfsFiles.forEach(function (v, k) { if (k.indexOf(prefix) === 0) fileMoves.push(k); });
+        for (var i = 0; i < fileMoves.length; i++) { var k1 = fileMoves[i]; vfsFiles.set(to + k1.slice(from.length), vfsFiles.get(k1)); vfsFiles.delete(k1); }
+        var timeMoves = [];
+        vfsTimes.forEach(function (v, k) { if (k.indexOf(prefix) === 0) timeMoves.push(k); });
+        for (var j = 0; j < timeMoves.length; j++) { var k2 = timeMoves[j]; vfsTimes.set(to + k2.slice(from.length), vfsTimes.get(k2)); vfsTimes.delete(k2); }
+        var dirMoves = [];
+        vfsDirs.forEach(function (d) { if (d === from || d.indexOf(prefix) === 0) dirMoves.push(d); });
+        for (var m = 0; m < dirMoves.length; m++) { var d2 = dirMoves[m]; vfsDirs.delete(d2); vfsDirs.add(to + d2.slice(from.length)); }
+        return 1;
+      },
+      fileListStr: function (recv) {
+        var pp = fileRecOf(recv).path;
+        if (!vfsDirs.has(pp)) return 0;
+        var names = new Set();
+        var prefix = pp === "/" ? "/" : pp + "/";
+        vfsFiles.forEach(function (v, k) { if (k.indexOf(prefix) === 0) names.add(k.slice(prefix.length).split("/")[0]); });
+        vfsDirs.forEach(function (d) { if (d.indexOf(prefix) === 0 && d !== pp) names.add(d.slice(prefix.length).split("/")[0]); });
+        return allocStringArrayFromJs(Array.from(names).sort());
+      },
+      fileCanRead: function (recv) { var pp = fileRecOf(recv).path; return vfsFiles.has(pp) || vfsDirs.has(pp) ? 1 : 0; },
+      fileCanWrite: function (recv) { var pp = fileRecOf(recv).path; if (vfsFiles.has(pp) || vfsDirs.has(pp)) return 1; var par = vfsParent(pp); return par !== null && vfsDirs.has(par) ? 1 : 0; },
+      fileCanExecute: function (recv) { return vfsFiles.has(fileRecOf(recv).path) ? 1 : 0; },
+      fileLastModified: function (recv) { var t = vfsTimes.get(fileRecOf(recv).path); return BigInt(t === undefined ? 0 : t); },
+      fileToString: function (recv) { return allocStringFromJs(fileDisp(recv)); },
+      fileEquals: function (recv, other) {
+        if (other === 0) return 0;
+        var o = HK.get(other);
+        return o && o.kind === "file" && (o.disp !== undefined ? o.disp : o.path) === fileDisp(recv) ? 1 : 0;
+      },
+      fileHashCode: function (recv) { return javaStringHash(fileDisp(recv)); },
+      fileCompareTo: function (recv, other) {
+        var a = fileDisp(recv);
+        var b = other !== 0 ? fileDisp(other) : "";
+        return a < b ? -1 : a > b ? 1 : 0;
+      },
+      fisInitPath: function (recv, pathPtr) {
+        var key = vfsAbs(readString(pathPtr));
+        var ok = fisOpen(key);
+        HK.set(recv, { kind: "fis", path: key, pos: 0, closed: !ok });
+      },
+      fisInitFile: function (recv, fileRecv) {
+        var key = fileRecOf(fileRecv).path;
+        var ok = fisOpen(key);
+        HK.set(recv, { kind: "fis", path: key, pos: 0, closed: !ok });
+      },
+      fisRead: function (recv) {
+        var s = st(recv, function () { return { kind: "fis", path: "/", pos: 0, closed: false }; });
+        if (s.closed) { raiseExc("java/io/IOException"); return -1; }
+        var data = streamBytesOf(recv);
+        return s.pos < data.length ? data[s.pos++] : -1;
+      },
+      fisReadBytes: function (recv, arr, off, len) { return streamReadBytes(recv, arr, off, len); },
+      fisReadAll: function (recv, arr) { return streamReadBytes(recv, arr, 0, readByteArray(arr).length); },
+      fisAvailable: function (recv) {
+        var s = st(recv, function () { return { kind: "fis", path: "/", pos: 0, closed: false }; });
+        var left = streamBytesOf(recv).length - s.pos;
+        return left > 0 ? left : 0;
+      },
+      fisClose: function (recv) { var s = HK.get(recv); if (s) s.closed = true; },
+      fisSkip: function (recv, n) {
+        var s = st(recv, function () { return { kind: "fis", path: "/", pos: 0, closed: false }; });
+        var data = streamBytesOf(recv);
+        var skip = Math.min(Number(n), Math.max(0, data.length - s.pos));
+        s.pos += Math.max(0, skip);
+        return BigInt(Math.max(0, skip));
+      },
+      fosInitPath: function (recv, pathPtr) {
+        var key = vfsAbs(readString(pathPtr));
+        var ok = fosOpen(key, false);
+        HK.set(recv, { kind: "fos", path: key, pos: 0, closed: !ok });
+      },
+      fosInitPathAppend: function (recv, pathPtr, append) {
+        var key = vfsAbs(readString(pathPtr));
+        var ap = append !== 0;
+        var ok = fosOpen(key, ap);
+        HK.set(recv, { kind: "fos", path: key, pos: ap ? vfsReadAll(key).length : 0, closed: !ok });
+      },
+      fosInitFile: function (recv, fileRecv) {
+        var key = fileRecOf(fileRecv).path;
+        var ok = fosOpen(key, false);
+        HK.set(recv, { kind: "fos", path: key, pos: 0, closed: !ok });
+      },
+      fosInitFileAppend: function (recv, fileRecv, append) {
+        var key = fileRecOf(fileRecv).path;
+        var ap = append !== 0;
+        var ok = fosOpen(key, ap);
+        HK.set(recv, { kind: "fos", path: key, pos: ap ? vfsReadAll(key).length : 0, closed: !ok });
+      },
+      fosWriteInt: function (recv, b) { streamWriteBytes(recv, new Uint8Array([b & 0xff]), 0, 1); },
+      fosWriteBytes: function (recv, arr, off, len) { streamWriteBytes(recv, readByteArray(arr), off, len); },
+      fosWriteAll: function (recv, arr) { var b = readByteArray(arr); streamWriteBytes(recv, b, 0, b.length); },
+      fosFlush: function () { return undefined; },
+      fosClose: function (recv) { var s = HK.get(recv); if (s) s.closed = true; },
+      rafInitPath: function (recv, pathPtr, modePtr) {
+        var key = vfsAbs(readString(pathPtr));
+        HK.set(recv, { kind: "raf", path: key, pos: 0, closed: false, writable: false });
+        rafOpen(recv, key, readString(modePtr));
+      },
+      rafInitFile: function (recv, fileRecv, modePtr) {
+        var key = fileRecOf(fileRecv).path;
+        HK.set(recv, { kind: "raf", path: key, pos: 0, closed: false, writable: false });
+        rafOpen(recv, key, readString(modePtr));
+      },
+      rafRead: function (recv) {
+        var s = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        if (s.closed) { raiseExc("java/io/IOException"); return -1; }
+        var data = vfsReadAll(s.path);
+        return s.pos < data.length ? data[s.pos++] : -1;
+      },
+      rafReadBytes: function (recv, arr, off, len) {
+        var s = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        if (s.closed) { raiseExc("java/io/IOException"); return -1; }
+        var data = vfsReadAll(s.path);
+        if ((len | 0) === 0) return 0;
+        if (s.pos >= data.length) return -1;
+        var n = Math.min(len | 0, data.length - s.pos);
+        for (var i = 0; i < n; i++) dv().setInt8(arr + 12 + (off | 0) + i, data[s.pos + i]);
+        s.pos += n;
+        return n;
+      },
+      rafReadAll: function (recv, arr) {
+        var s2 = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        if (s2.closed) { raiseExc("java/io/IOException"); return -1; }
+        var len = readByteArray(arr).length;
+        var data = vfsReadAll(s2.path);
+        if (len === 0) return 0;
+        if (s2.pos >= data.length) return -1;
+        var n = Math.min(len, data.length - s2.pos);
+        for (var i = 0; i < n; i++) dv().setInt8(arr + 12 + i, data[s2.pos + i]);
+        s2.pos = s2.pos + n;
+        return n;
+      },
+      rafWriteInt: function (recv, b) {
+        var s = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        if (s.closed || !s.writable) { raiseExc("java/io/IOException"); return; }
+        vfsWriteAt(s.path, s.pos, new Uint8Array([b & 0xff]));
+        s.pos = s.pos + 1;
+      },
+      rafWriteBytes: function (recv, arr, off, len) {
+        var s = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        if (s.closed || !s.writable) { raiseExc("java/io/IOException"); return; }
+        var bytes = readByteArray(arr);
+        vfsWriteAt(s.path, s.pos, bytes.subarray(off | 0, (off | 0) + (len | 0)));
+        s.pos = s.pos + (len | 0);
+      },
+      rafWriteAll: function (recv, arr) {
+        var s2 = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        if (s2.closed || !s2.writable) { raiseExc("java/io/IOException"); return; }
+        var bytes = readByteArray(arr);
+        vfsWriteAt(s2.path, s2.pos, bytes);
+        s2.pos = s2.pos + bytes.length;
+      },
+      rafSeek: function (recv, pos) {
+        var s = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        if (s.closed || Number(pos) < 0) { raiseExc("java/io/IOException"); return; }
+        s.pos = Number(pos);
+      },
+      rafPos: function (recv) {
+        var s = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        return BigInt(s.pos || 0);
+      },
+      rafLength: function (recv) {
+        var s = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        return BigInt(vfsReadAll(s.path).length);
+      },
+      rafSetLength: function (recv, len) {
+        var s = st(recv, function () { return { kind: "raf", path: "/", pos: 0, closed: false, writable: false }; });
+        if (s.closed || !s.writable) { raiseExc("java/io/IOException"); return; }
+        var key = s.path;
+        var n = Math.max(0, Number(len));
+        var cur = vfsReadAll(key);
+        if (cur.length !== n) {
+          var nxt = new Uint8Array(n);
+          nxt.set(cur.subarray(0, Math.min(cur.length, n)));
+          vfsFiles.set(key, nxt);
+          vfsTouch(key);
+        }
+      },
+      rafClose: function (recv) { var s = HK.get(recv); if (s) s.closed = true; },
+      // --- java.net.URL value semantics ---
+      urlInitSpec: function (recv, specPtr) { HK.set(recv, urlParse(readString(specPtr), null)); },
+      urlInit3: function (recv, protoPtr, hostPtr, filePtr) {
+        var file = readString(filePtr);
+        var q = file.indexOf("?");
+        HK.set(recv, {
+          kind: "url",
+          protocol: readString(protoPtr).toLowerCase(),
+          authority: readString(hostPtr),
+          userInfo: null,
+          host: readString(hostPtr),
+          port: -1,
+          hasAuthority: true,
+          path: q >= 0 ? file.slice(0, q) : file,
+          query: q >= 0 ? file.slice(q + 1) : null,
+          ref: null
+        });
+      },
+      urlInitCtx: function (recv, ctxRecv, specPtr) {
+        var base = ctxRecv !== 0 ? urlRecOf(ctxRecv) : null;
+        HK.set(recv, urlParse(readString(specPtr), base));
+      },
+      urlGetProtocol: function (recv) { return allocStringFromJs(urlRecOf(recv).protocol); },
+      urlGetHost: function (recv) { return allocStringFromJs(urlRecOf(recv).host); },
+      urlGetPort: function (recv) { return urlRecOf(recv).port; },
+      urlGetDefaultPort: function (recv) { return urlDefaultPort(urlRecOf(recv).protocol); },
+      urlGetPath: function (recv) { return allocStringFromJs(urlRecOf(recv).path); },
+      urlGetFile: function (recv) { var r = urlRecOf(recv); return allocStringFromJs(r.path + (r.query !== null ? "?" + r.query : "")); },
+      urlGetQuery: function (recv) { var q = urlRecOf(recv).query; return q === null ? 0 : allocStringFromJs(q); },
+      urlGetRef: function (recv) { var q = urlRecOf(recv).ref; return q === null ? 0 : allocStringFromJs(q); },
+      urlGetAuthority: function (recv) { var r = urlRecOf(recv); return r.hasAuthority ? allocStringFromJs(r.authority) : 0; },
+      urlGetUserInfo: function (recv) { var u = urlRecOf(recv).userInfo; return u === null ? 0 : allocStringFromJs(u); },
+      urlToString: function (recv) { return allocStringFromJs(urlExternal(urlRecOf(recv))); },
+      urlEquals: function (recv, other) {
+        if (other === 0) return 0;
+        var o = HK.get(other);
+        return o && o.kind === "url" ? (urlKey(urlRecOf(recv)) === urlKey(o) ? 1 : 0) : 0;
+      },
+      urlHashCode: function (recv) { return javaStringHash(urlKey(urlRecOf(recv))); },
+      urlSameFile: function (recv, other) {
+        if (other === 0) return 0;
+        var o = HK.get(other);
+        return o && o.kind === "url" ? (urlKey(urlRecOf(recv)) === urlKey(o) ? 1 : 0) : 0;
+      },
+      // --- java.awt value classes ---
+      pointInit: function (recv) { writeI32(recv + 8, 0); writeI32(recv + 12, 0); },
+      pointInitXY: function (recv, x, y) { writeI32(recv + 8, x | 0); writeI32(recv + 12, y | 0); },
+      pointInitPoint: function (recv, src) { writeI32(recv + 8, readI32(src + 8)); writeI32(recv + 12, readI32(src + 12)); },
+      pointMove: function (recv, x, y) { writeI32(recv + 8, x | 0); writeI32(recv + 12, y | 0); },
+      pointTranslate: function (recv, dx, dy) { writeI32(recv + 8, (readI32(recv + 8) + (dx | 0)) | 0); writeI32(recv + 12, (readI32(recv + 12) + (dy | 0)) | 0); },
+      pointGetLocation: function (recv) {
+        var p = allocObj(idByName.get("java/awt/Point") || 62, 16);
+        writeI32(p + 8, readI32(recv + 8)); writeI32(p + 12, readI32(recv + 12));
+        return p;
+      },
+      pointSetLocationXY: function (recv, x, y) { writeI32(recv + 8, x | 0); writeI32(recv + 12, y | 0); },
+      pointSetLocationPoint: function (recv, src) { writeI32(recv + 8, readI32(src + 8)); writeI32(recv + 12, readI32(src + 12)); },
+      pointSetLocationDD: function (recv, x, y) { writeI32(recv + 8, Math.trunc(x) | 0); writeI32(recv + 12, Math.trunc(y) | 0); },
+      pointGetX: function (recv) { return readI32(recv + 8); },
+      pointGetY: function (recv) { return readI32(recv + 12); },
+      pointEquals: function (recv, other) {
+        if (other === 0) return 0;
+        return readI32(recv + 8) === readI32(other + 8) && readI32(recv + 12) === readI32(other + 12) ? 1 : 0;
+      },
+      pointHashCode: function (recv) { return (31 * readI32(recv + 8) + readI32(recv + 12)) | 0; },
+      pointToString: function (recv) { return allocStringFromJs("java.awt.Point[x=" + readI32(recv + 8) + ",y=" + readI32(recv + 12) + "]"); },
+      dimInit: function (recv) { writeI32(recv + 8, 0); writeI32(recv + 12, 0); },
+      dimInitWH: function (recv, w, h) { writeI32(recv + 8, w | 0); writeI32(recv + 12, h | 0); },
+      dimInitDim: function (recv, src) { writeI32(recv + 8, readI32(src + 8)); writeI32(recv + 12, readI32(src + 12)); },
+      dimSetSizeWH: function (recv, w, h) { writeI32(recv + 8, w | 0); writeI32(recv + 12, h | 0); },
+      dimSetSizeDim: function (recv, src) { writeI32(recv + 8, readI32(src + 8)); writeI32(recv + 12, readI32(src + 12)); },
+      dimSetSizeDD: function (recv, w, h) { writeI32(recv + 8, Math.trunc(w) | 0); writeI32(recv + 12, Math.trunc(h) | 0); },
+      dimGetSize: function (recv) {
+        var p = allocObj(idByName.get("java/awt/Dimension") || 63, 16);
+        writeI32(p + 8, readI32(recv + 8)); writeI32(p + 12, readI32(recv + 12));
+        return p;
+      },
+      dimGetWidth: function (recv) { return readI32(recv + 8); },
+      dimGetHeight: function (recv) { return readI32(recv + 12); },
+      dimEquals: function (recv, other) {
+        if (other === 0) return 0;
+        return readI32(recv + 8) === readI32(other + 8) && readI32(recv + 12) === readI32(other + 12) ? 1 : 0;
+      },
+      dimHashCode: function (recv) { return (31 * readI32(recv + 8) + readI32(recv + 12)) | 0; },
+      dimToString: function (recv) { return allocStringFromJs("java.awt.Dimension[width=" + readI32(recv + 8) + ",height=" + readI32(recv + 12) + "]"); },
+      // --- networking bridge (mirrors lib/host.ts) ---
+      raiseUnsupported: function (msgPtr) {
+        var cid = idByName.get("java/lang/UnsupportedOperationException") || 32;
+        var p = allocObj(cid, 16);
+        writeI32(p + 4, msgPtr | 0);
+        writeI32(EXC_CELL_ADDR, p);
+      },
+      urlOpenStream: function (recv) {
+        var ext = urlExternal(urlRecOf(recv));
+        var res = syncXhr("GET", ext, [], null, 0);
+        if (!res || res.status === 0) { raiseExcMsg("java/net/ConnectException", "failed to connect to " + ext); return 0; }
+        if (res.status >= 400) { raiseExcMsg("java/io/FileNotFoundException", ext + " -> HTTP " + res.status); return 0; }
+        return allocBais(res.body);
+      },
+      urlOpenConnection: function (recv) {
+        var p = allocObj(idByName.get("java/net/HttpURLConnection") || 75, 16);
+        HK.set(p, freshConnRec(urlExternal(urlRecOf(recv))));
+        return p;
+      },
+      urlOpenConnectionProxy: function (recv, proxy) {
+        var p = allocObj(idByName.get("java/net/HttpURLConnection") || 75, 16);
+        HK.set(p, freshConnRec(urlExternal(urlRecOf(recv))));
+        return p;
+      },
+      urlConnAlloc: function (recv, urlPtr) { HK.set(recv, freshConnRec(urlExternal(urlRecOf(urlPtr)))); },
+      connConnect: function (recv) { connConnectImpl(recv); },
+      connGetInputStream: function (recv) {
+        connConnectImpl(recv);
+        var s = connRecOf(recv);
+        if (!s.connected) return 0;
+        if (s.status >= 400) { raiseExcMsg("java/io/FileNotFoundException", s.urlExt + " -> HTTP " + s.status); return 0; }
+        return allocBais(s.respBody);
+      },
+      connGetErrorStream: function (recv) {
+        connConnectImpl(recv);
+        var s = connRecOf(recv);
+        return s.errorBody ? allocBais(s.errorBody) : 0;
+      },
+      connGetOutputStream: function (recv) {
+        var s = connRecOf(recv);
+        if (!s.doOutput) { raiseExcMsg("java/net/ProtocolException", "cannot write to a URLConnection that is not set to doOutput"); return 0; }
+        var p = allocObj(idByName.get("java/io/OutputStream") || 77, 16);
+        HK.set(p, { kind: "httpout", conn: recv, closed: false });
+        return p;
+      },
+      connGetURL: function (recv) { return allocUrlFromExt(connRecOf(recv).urlExt); },
+      connGetResponseCode: function (recv) { connConnectImpl(recv); return connRecOf(recv).status; },
+      connGetResponseMessage: function (recv) { connConnectImpl(recv); return allocStringFromJs(connRecOf(recv).statusText); },
+      connSetRequestMethod: function (recv, methodPtr) {
+        var s = connRecOf(recv);
+        if (s.connected) { raiseExcMsg("java/net/ProtocolException", "cannot reset HTTP method after connect"); return; }
+        s.method = readString(methodPtr).toUpperCase();
+      },
+      connGetRequestMethod: function (recv) { return allocStringFromJs(connRecOf(recv).method); },
+      connSetRequestProperty: function (recv, keyPtr, valPtr) {
+        var s = connRecOf(recv);
+        var k = readString(keyPtr);
+        s.headers = s.headers.filter(function (h) { return h[0].toLowerCase() !== k.toLowerCase(); });
+        s.headers.push([k, readString(valPtr)]);
+      },
+      connAddRequestProperty: function (recv, keyPtr, valPtr) { connRecOf(recv).headers.push([readString(keyPtr), readString(valPtr)]); },
+      connGetRequestProperty: function (recv, keyPtr) {
+        var k = readString(keyPtr).toLowerCase();
+        var hs = connRecOf(recv).headers;
+        for (var i = 0; i < hs.length; i++) if (hs[i][0].toLowerCase() === k) return allocStringFromJs(hs[i][1]);
+        return 0;
+      },
+      connSetDoOutput: function (recv, v) { connRecOf(recv).doOutput = v !== 0; },
+      connGetDoOutput: function (recv) { return connRecOf(recv).doOutput ? 1 : 0; },
+      connSetDoInput: function (recv, v) { connRecOf(recv).doInput = v !== 0; },
+      connSetUseCaches: function (recv, v) { connRecOf(recv).useCaches = v !== 0; },
+      connSetConnectTimeout: function (recv, v) { connRecOf(recv).connectTimeout = v | 0; },
+      connSetReadTimeout: function (recv, v) { connRecOf(recv).readTimeout = v | 0; },
+      connGetHeaderField: function (recv, namePtr) {
+        connConnectImpl(recv);
+        var v = connRecOf(recv).respHeaders.get(readString(namePtr).toLowerCase());
+        return v === undefined ? 0 : allocStringFromJs(v);
+      },
+      connGetHeaderFieldKey: function (recv, n) {
+        connConnectImpl(recv);
+        var entries = Array.from(connRecOf(recv).respHeaders.entries());
+        var i = n | 0;
+        return i >= 0 && i < entries.length ? allocStringFromJs(entries[i][0]) : 0;
+      },
+      connGetHeaderFieldAt: function (recv, n) {
+        connConnectImpl(recv);
+        var entries = Array.from(connRecOf(recv).respHeaders.entries());
+        var i = n | 0;
+        return i >= 0 && i < entries.length ? allocStringFromJs(entries[i][1]) : 0;
+      },
+      connGetHeaderFields: function () { return 0; },
+      connGetContentType: function (recv) { var v = connRecOf(recv).respHeaders.get("content-type"); return v === undefined ? 0 : allocStringFromJs(v); },
+      connGetContentLength: function (recv) {
+        var v = connRecOf(recv).respHeaders.get("content-length");
+        if (v === undefined) return -1;
+        var n = parseInt(v, 10);
+        return Number.isFinite(n) ? n | 0 : -1;
+      },
+      connGetContentLengthLong: function (recv) {
+        var v = connRecOf(recv).respHeaders.get("content-length");
+        if (v === undefined) return BigInt(-1);
+        var n = parseInt(v, 10);
+        return Number.isFinite(n) ? BigInt(n) : BigInt(-1);
+      },
+      connGetContentEncoding: function (recv) { var v = connRecOf(recv).respHeaders.get("content-encoding"); return v === undefined ? 0 : allocStringFromJs(v); },
+      connGetLastModified: function (recv) {
+        var v = connRecOf(recv).respHeaders.get("last-modified");
+        if (v === undefined) return BigInt(0);
+        var t = Date.parse(v);
+        return BigInt(Number.isFinite(t) ? t : 0);
+      },
+      connGetDate: function (recv) {
+        var v = connRecOf(recv).respHeaders.get("date");
+        if (v === undefined) return BigInt(0);
+        var t = Date.parse(v);
+        return BigInt(Number.isFinite(t) ? t : 0);
+      },
+      connGetExpiration: function (recv) {
+        var v = connRecOf(recv).respHeaders.get("expires");
+        if (v === undefined) return BigInt(0);
+        var t = Date.parse(v);
+        return BigInt(Number.isFinite(t) ? t : 0);
+      },
+      connDisconnect: function (recv) {
+        var s = connRecOf(recv);
+        s.connected = false; s.status = 0; s.statusText = "";
+        s.respHeaders = new Map(); s.respBody = new Uint8Array(0); s.errorBody = null;
+      },
+      connUsingProxy: function () { return 0; },
+      httpGetInstanceFollowRedirects: function () { return 1; },
+      httpSetInstanceFollowRedirects: function () { return undefined; },
+      sockInitEmpty: function (recv) { HK.set(recv, freshSockRec()); },
+      sockInitHostPort: function (recv, hostPtr, port) { HK.set(recv, freshSockRec()); sockConnectImpl(recv, readString(hostPtr), port | 0); },
+      sockInitAddrPort: function (recv, addrRecv, port) { HK.set(recv, freshSockRec()); sockConnectImpl(recv, inetRecOf(addrRecv).host, port | 0); },
+      sockInitHostPortBind: function (recv, hostPtr, port) { HK.set(recv, freshSockRec()); sockConnectImpl(recv, readString(hostPtr), port | 0); },
+      sockInitAddrPortBind: function (recv, addrRecv, port) { HK.set(recv, freshSockRec()); sockConnectImpl(recv, inetRecOf(addrRecv).host, port | 0); },
+      sockConnectAddr: function (recv, addrRecv) { var a = isaRecOf(addrRecv); sockConnectImpl(recv, a.host, a.port | 0); },
+      sockConnectAddrTimeout: function (recv, addrRecv, timeout) { var a = isaRecOf(addrRecv); sockConnectImpl(recv, a.host, a.port | 0); },
+      sockGetInputStream: function (recv) {
+        var s = sockRecOf(recv);
+        if (!s.connected) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return 0; }
+        var p = allocObj(idByName.get("java/io/InputStream") || 76, 16);
+        HK.set(p, { kind: "sockin", sock: recv, pos: 0, closed: false });
+        return p;
+      },
+      sockGetOutputStream: function (recv) {
+        var s = sockRecOf(recv);
+        if (!s.connected) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return 0; }
+        var p = allocObj(idByName.get("java/io/OutputStream") || 77, 16);
+        HK.set(p, { kind: "sockout", sock: recv, closed: false });
+        return p;
+      },
+      sockClose: function (recv) {
+        var s = sockRecOf(recv);
+        if (s.closed) return;
+        s.closed = true;
+        if (s.session) { syncJson("POST", gatewayBase() + "/close", { session: s.session }, 5000); s.session = null; }
+      },
+      sockIsClosed: function (recv) { return sockRecOf(recv).closed ? 1 : 0; },
+      sockIsConnected: function (recv) { return sockRecOf(recv).connected ? 1 : 0; },
+      sockGetInetAddress: function (recv) {
+        var s = sockRecOf(recv);
+        return s.connected ? inetAlloc(s.host, resolveHostAddr(s.host)) : 0;
+      },
+      sockGetPort: function (recv) { return sockRecOf(recv).port | 0; },
+      sockGetLocalPort: function (recv) { return sockRecOf(recv).port | 0; },
+      sockGetRemoteSocketAddress: function (recv) {
+        var s = sockRecOf(recv);
+        return isaAlloc(s.host, resolveHostAddr(s.host), s.port);
+      },
+      sockSetTcpNoDelay: function () { return undefined; },
+      sockSetSoTimeout: function (recv, v) { sockRecOf(recv).soTimeout = v | 0; },
+      sockShutdownInput: function (recv) { sockRecOf(recv).shutdownIn = true; },
+      sockShutdownOutput: function (recv) { sockRecOf(recv).shutdownOut = true; },
+      sockToString: function (recv) {
+        var s = sockRecOf(recv);
+        return allocStringFromJs("Socket[addr=" + s.host + ",port=" + s.port + "]");
+      },
+      inetGetByName: function (hostPtr) {
+        var h = readString(hostPtr);
+        if (h === "") { raiseExcMsg("java/net/UnknownHostException", "empty host name"); return 0; }
+        return inetAlloc(h, resolveHostAddr(h));
+      },
+      inetGetLocalHost: function () { return inetAlloc("localhost", "127.0.0.1"); },
+      inetGetHostName: function (recv) { return allocStringFromJs(inetRecOf(recv).host); },
+      inetGetHostAddress: function (recv) { return allocStringFromJs(inetRecOf(recv).addr); },
+      inetToString: function (recv) {
+        var a = inetRecOf(recv);
+        return allocStringFromJs(a.host === a.addr ? a.addr : a.host + "/" + a.addr);
+      },
+      inetEquals: function (recv, other) {
+        if (other === 0) return 0;
+        var o = HK.get(other);
+        return o && o.kind === "inet" && o.addr === inetRecOf(recv).addr ? 1 : 0;
+      },
+      inetHashCode: function (recv) { return javaStringHash(inetRecOf(recv).addr); },
+      isaInitHostPort: function (recv, hostPtr, port) {
+        var h = readString(hostPtr);
+        HK.set(recv, { kind: "isa", host: h, addr: resolveHostAddr(h), port: port | 0 });
+      },
+      isaInitAddrPort: function (recv, addrRecv, port) {
+        var a = inetRecOf(addrRecv);
+        HK.set(recv, { kind: "isa", host: a.host, addr: a.addr, port: port | 0 });
+      },
+      isaInitPort: function (recv, port) { HK.set(recv, { kind: "isa", host: "localhost", addr: "127.0.0.1", port: port | 0 }); },
+      isaGetHostString: function (recv) { return allocStringFromJs(isaRecOf(recv).host); },
+      isaGetHostName: function (recv) {
+        var a = isaRecOf(recv);
+        return allocStringFromJs(isIpv4Literal(a.host) ? a.addr : a.host);
+      },
+      isaGetPort: function (recv) { return isaRecOf(recv).port | 0; },
+      isaToString: function (recv) {
+        var a = isaRecOf(recv);
+        return allocStringFromJs(a.host === a.addr ? a.addr + ":" + a.port : a.host + "/" + a.addr + ":" + a.port);
+      },
       breaderInit: function (recv, reader) { HK.set(recv, { kind: "breader", src: reader | 0, buf: "", pos: 0, eof: false }); },
       breaderReadLine: function (recv) {
         var s = st(recv, function () { return { kind: "breader", src: 0, buf: "", pos: 0, eof: true }; });
@@ -1573,6 +2598,8 @@ self.onmessage = async function (e) {
   var out = [];
   try {
     var hooks = { write: function (t, isErr) { self.postMessage({ type: "output", text: t, isErr: !!isErr }); } };
+    if (typeof data.socketGateway === "string" && data.socketGateway) self.__JAR2WASM_SOCKET_GATEWAY__ = data.socketGateway;
+    if (typeof data.socketGatewayToken === "string" && data.socketGatewayToken) self.__JAR2WASM_SOCKET_GATEWAY_TOKEN__ = data.socketGatewayToken;
     var result = await self.Jar2WasmRuntime.instantiate(data.wasm, { hooks: hooks, classNames: data.classNames || [] });
     var exportsObj = result.instance.exports;
     var entry = exportsObj.run || exportsObj.main || exportsObj._start || exportsObj.start;

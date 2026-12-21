@@ -15,6 +15,13 @@ interface WorkerPreviewProps {
   wasmBytes: Uint8Array;
   classNames?: string[];
   title?: string;
+  /** Start the module as soon as the worker glue is ready. */
+  autoRun?: boolean;
+  /** Base URL of the TCP socket gateway (see Config → Networking). HTTP
+   *  does not need it; raw java.net.Socket connections go through it. */
+  socketGateway?: string;
+  /** Shared secret for token-protected socket gateways. */
+  socketGatewayToken?: string;
 }
 
 interface HtmlPreviewProps {
@@ -47,18 +54,20 @@ export function PreviewPanel(props: Props) {
         )}
         <button type="button" className="btn btn-sm" onClick={goFullscreen}>Fullscreen</button>
       </div>
-      {props.mode === "worker" ? <WorkerBody wasmBytes={props.wasmBytes} classNames={props.classNames} /> : <HtmlBody htmlDoc={props.htmlDoc} />}
+      {props.mode === "worker" ? <WorkerBody wasmBytes={props.wasmBytes} classNames={props.classNames} autoRun={props.autoRun} socketGateway={props.socketGateway} socketGatewayToken={props.socketGatewayToken} /> : <HtmlBody htmlDoc={props.htmlDoc} />}
     </div>
   );
 }
 
-function WorkerBody({ wasmBytes, classNames }: { wasmBytes: Uint8Array; classNames?: string[] }) {
+function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway, socketGatewayToken }: { wasmBytes: Uint8Array; classNames?: string[]; autoRun?: boolean; socketGateway?: string; socketGatewayToken?: string }) {
   const workerRef = useRef<Worker | null>(null);
   const consoleRef = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<ConsoleLine[]>([]);
   const [status, setStatus] = useState<"idle" | "running" | "done" | "error">("idle");
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const [workerUrl, setWorkerUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const autoRanRef = useRef(false);
   const wasmRef = useRef(wasmBytes);
   wasmRef.current = wasmBytes;
   const classNamesRef = useRef(classNames);
@@ -78,6 +87,15 @@ function WorkerBody({ wasmBytes, classNames }: { wasmBytes: Uint8Array; classNam
   useEffect(() => {
     consoleRef.current?.scrollTo({ top: consoleRef.current.scrollHeight });
   }, [lines]);
+
+  useEffect(() => {
+    if (autoRun && workerUrl && !autoRanRef.current && status === "idle") {
+      autoRanRef.current = true;
+      run();
+    }
+    // run() is re-created per render; workerUrl/status gate the one-shot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRun, workerUrl, status]);
 
   const stop = () => {
     workerRef.current?.terminate();
@@ -114,7 +132,7 @@ function WorkerBody({ wasmBytes, classNames }: { wasmBytes: Uint8Array; classNam
       setStatus("error");
       setLines((prev) => [...prev, { text: `[worker error] ${e.message}`, isErr: true }]);
     };
-    worker.postMessage({ type: "run", wasm: wasmRef.current, classNames: classNamesRef.current ?? [] });
+    worker.postMessage({ type: "run", wasm: wasmRef.current, classNames: classNamesRef.current ?? [], socketGateway: socketGateway ?? "", socketGatewayToken: socketGatewayToken ?? "" });
   };
 
   return (
@@ -128,10 +146,35 @@ function WorkerBody({ wasmBytes, classNames }: { wasmBytes: Uint8Array; classNam
           </button>
         )}
         <span className="spacer" />
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={lines.length === 0}
+          onClick={() => {
+            const text = lines.map((l) => l.text).join("");
+            try {
+              void navigator.clipboard?.writeText(text).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1600);
+              }).catch(() => undefined);
+            } catch { /* clipboard unavailable */ }
+          }}
+        >
+          {copied ? "Copied ✓" : "Copy console"}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={lines.length === 0}
+          onClick={() => setLines([])}
+        >
+          Clear console
+        </button>
         {status === "running" && <span className="badge badge-warn">running in worker…</span>}
         {status === "done" && <span className="badge badge-ok">finished{durationMs !== null ? ` in ${durationMs} ms` : ""}</span>}
         {status === "error" && <span className="badge badge-err">trapped / failed</span>}
         <span className="small faint">Output streams from the real WASM module; stop terminates the worker.</span>
+        <span className="small faint">{socketGateway ? `socket gateway: ${socketGateway}` : "no socket gateway configured (HTTP still works; raw TCP will fail loudly)"}</span>
       </div>
       <div className="console-box" ref={consoleRef}>
         {lines.length === 0 ? (

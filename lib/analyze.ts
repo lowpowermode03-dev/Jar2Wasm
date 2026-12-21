@@ -21,6 +21,10 @@ export interface DependencyInfo {
   name: string;
   version?: string;
   source: string; // pom.xml / build.gradle / embedded jar / manifest
+  /** Maven scope (compile/runtime/test/provided) or Gradle configuration
+   *  (implementation/api/compileOnly/runtimeOnly/testImplementation/files),
+   *  when the build file declares one. */
+  scope?: string;
 }
 
 export interface ApiFinding {
@@ -117,19 +121,20 @@ function parsePomDependencies(xml: string, source: string, deps: DependencyInfo[
     const g = block.match(/<groupId>([^<]+)<\/groupId>/)?.[1];
     const a = block.match(/<artifactId>([^<]+)<\/artifactId>/)?.[1];
     const v = block.match(/<version>([^<]+)<\/version>/)?.[1];
-    if (g && a) deps.push({ name: `${g}:${a}`, version: v, source });
+    const scope = block.match(/<scope>([^<]+)<\/scope>/)?.[1] ?? "compile";
+    if (g && a) deps.push({ name: `${g}:${a}`, version: v, source, scope });
   }
 }
 
 function parseGradleDependencies(text: string, source: string, deps: DependencyInfo[], out: { toolchain?: string }) {
   const tc = text.match(/JavaLanguageVersion\.of\((\d+)\)/) ?? text.match(/sourceCompatibility\s*=\s*['"]?(\d+)/);
   if (tc) out.toolchain = tc[1];
-  for (const m of text.matchAll(/(?:implementation|api|compileOnly|runtimeOnly|testImplementation)\s*\(?\s*['"]([^'"]+)['"]/g)) {
-    const coords = m[1].split(":");
-    if (coords.length >= 2) deps.push({ name: `${coords[0]}:${coords[1]}`, version: coords[2], source });
+  for (const m of text.matchAll(/(implementation|api|compileOnly|runtimeOnly|testImplementation)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+    const coords = m[2].split(":");
+    if (coords.length >= 2) deps.push({ name: `${coords[0]}:${coords[1]}`, version: coords[2], source, scope: m[1] });
   }
-  for (const m of text.matchAll(/(?:implementation|api)\s+files\(['"]([^'"]+)['"]\)/g)) {
-    deps.push({ name: m[1], source });
+  for (const m of text.matchAll(/(implementation|api)\s+files\(['"]([^'"]+)['"]\)/g)) {
+    deps.push({ name: m[2], source, scope: `${m[1]}:files` });
   }
 }
 
@@ -153,22 +158,21 @@ const API_PATTERNS: ApiPattern[] = [
   {
     category: "Files & filesystem",
     severity: "blocker",
-    testClass: (n) => n.startsWith("java/io/") && ["File", "FileInputStream", "FileOutputStream", "RandomAccessFile"].includes(n.split("/").pop() ?? ""),
-    testMethod: (o, n) => (o.startsWith("java/nio/file/") && n !== "Paths"),
-    recommendation: "Browser code has no direct filesystem access. Use the File System Access API, IndexedDB/memfs-style virtual FS, or restrict the app to embedded resources.",
+    testMethod: (o, n) => o.startsWith("java/nio/file/") && n !== "Paths",
+    recommendation: "java.io.File/FileInputStream/FileOutputStream/RandomAccessFile run against an in-memory virtual file system (no host disk access). java.nio.file APIs other than Paths/Path value handling are still unavailable.",
   },
   {
     category: "Networking (sockets)",
     severity: "blocker",
-    testClass: (n) => ["java/net/Socket", "java/net/ServerSocket", "java/net/DatagramSocket", "java/net/MulticastSocket", "java/net/HttpURLConnection", "java/net/URL", "java/net/URLConnection"].includes(n),
-    testMethod: (o, n) => o === "java/net/URL" && ["openConnection", "openStream"].includes(n),
-    recommendation: "Raw sockets are unavailable in browsers. Use HTTP/fetch or WebSockets, which requires an API-level port.",
+    testClass: (n) => ["java/net/Socket", "java/net/ServerSocket", "java/net/DatagramSocket", "java/net/MulticastSocket", "java/net/HttpURLConnection"].includes(n),
+    testMethod: (o, n) => (o === "java/net/URL" && ["openConnection", "openStream"].includes(n)) || (o === "java/net/URLConnection" && ["openStream", "connect", "getInputStream", "getOutputStream", "getContent"].includes(n)),
+    recommendation: "Raw sockets and URL.openStream/openConnection network I/O are unavailable in browsers (use HTTP/fetch or WebSockets). java.net.URL parsing/equality value semantics are implemented.",
   },
   {
     category: "GUI (AWT/Swing/JavaFX)",
     severity: "blocker",
-    testClass: (n) => n.startsWith("java/awt/") || n.startsWith("javax/swing/") || n.startsWith("javafx/") || n.startsWith("org/eclipse/swt/"),
-    recommendation: "Desktop GUI toolkits cannot run in a browser tab. Reimplement the UI in HTML/Canvas or use a headless rendering port.",
+    testClass: (n) => (n.startsWith("java/awt/") && !["java/awt/Point", "java/awt/Dimension", "java/awt/AWTException"].includes(n)) || n.startsWith("javax/swing/") || n.startsWith("javafx/") || n.startsWith("org/eclipse/swt/"),
+    recommendation: "Desktop GUI toolkits cannot run in a browser tab (windows, Graphics, Canvas, Robot, Swing). AWT value classes (Point, Dimension, AWTException) are implemented. Reimplement the UI in HTML/Canvas or use a headless rendering port.",
   },
   {
     category: "Reflection",
@@ -180,9 +184,8 @@ const API_PATTERNS: ApiPattern[] = [
   {
     category: "Threads & synchronization",
     severity: "warning",
-    testClass: (n) => n === "java/lang/Thread" || n.startsWith("java/util/concurrent/"),
-    testInstruction: (n) => n === "monitorenter" || n === "monitorexit",
-    recommendation: "The translator models a single-threaded execution. Threading/locking code needs a Web Worker + SharedArrayBuffer design or refactoring.",
+    testClass: (n) => ["java/lang/Thread", "java/lang/ThreadLocal", "java/lang/ThreadGroup", "java/lang/InheritableThreadLocal"].includes(n) || n.startsWith("java/util/concurrent/"),
+    recommendation: "The runtime models a single-threaded execution: monitorenter/monitorexit are no-ops (uncontended locks cost nothing). Real threads (java.lang.Thread.start, java.util.concurrent executors) need a Web Worker + SharedArrayBuffer design or refactoring.",
   },
   {
     category: "Process execution",
@@ -214,6 +217,42 @@ const API_PATTERNS: ApiPattern[] = [
     severity: "warning",
     testClass: (n) => n.startsWith("java/awt/desktop/") || n === "java/awt/Desktop",
     recommendation: "Desktop APIs (open file, browse) have no browser equivalent outside user-gesture mediated links.",
+  },
+  {
+    category: "Date & time (java.time / Date / Calendar)",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/time/") || ["java/util/Date", "java/util/Calendar", "java/util/GregorianCalendar", "java/util/TimeZone"].includes(n),
+    recommendation: "java.time and java.util.Date/Calendar are not in the translated subset (System.currentTimeMillis()/nanoTime() are). Use epoch-millis arithmetic, or compile with TeaVM locally — its classlib emulates java.time — and repackage the .wasm (strategy C).",
+  },
+  {
+    category: "Java serialization",
+    severity: "blocker",
+    testClass: (n) => n === "java/io/ObjectInputStream" || n === "java/io/ObjectOutputStream" || n === "java/io/Externalizable",
+    recommendation: "ObjectInputStream/ObjectOutputStream implement the Java serialization wire format, which neither backend reproduces. Persist explicit formats (JSON, binary layouts) instead.",
+  },
+  {
+    category: "Java serialization",
+    severity: "warning",
+    testClass: () => false, // marker-only: handled via cf.interfaces in scanApis
+    recommendation: "Classes implement Serializable, but no serialization streams were detected. Harmless unless Object*Stream is used (see the blocking finding).",
+  },
+  {
+    category: "Regular expressions (java.util.regex)",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/util/regex/"),
+    recommendation: "java.util.regex.Pattern/Matcher are not translated. String.split/contains-style helpers are covered; for real regexes use a TeaVM build (it bridges Pattern to JS RegExp) or hand-roll the matcher.",
+  },
+  {
+    category: "Text formatting (java.text)",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/text/"),
+    recommendation: "DateFormat/NumberFormat/MessageFormat locale machinery is not reproduced. Format manually with StringBuilder, or use JS Intl in an application-level host bridge.",
+  },
+  {
+    category: "NIO buffers & channels",
+    severity: "warning",
+    testClass: (n) => n.startsWith("java/nio/") && !n.startsWith("java/nio/file/"),
+    recommendation: "ByteBuffer/channels are outside the translated subset. Plain arrays and ByteArray streams cover most in-memory cases; TeaVM emulates common buffer types.",
   },
 ];
 
@@ -250,6 +289,10 @@ function scanApis(classes: Map<string, ClassFile>): ApiFinding[] {
         }
         if (ref.owner === "java/lang/Class" && ref.name === "forName") { /* covered */ }
       }
+    }
+    if (cf.interfaces.includes("java/io/Serializable")) {
+      const p = API_PATTERNS.find((x) => x.category === "Java serialization" && x.severity === "warning");
+      if (p) add(p, "java.io.Serializable (marker)", className);
     }
     for (const m of cf.methods) {
       if ((m.access & 0x0100) !== 0) {
