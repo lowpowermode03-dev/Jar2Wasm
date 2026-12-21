@@ -15,6 +15,7 @@
 //   D — Compatibility report + structured migration plan. No execution.
 
 import { unzipSync } from "fflate";
+import type { ConversionConfig } from "./config";
 import { analyzePackage, estimateComplexity, type PackageReport } from "./analyze";
 import { parseCentralDirectory, checkArchiveSecurity, type SecurityFinding } from "./zipinspect";
 import {
@@ -101,7 +102,8 @@ type PipelineEventSink = (e: PipelineEvent) => void;
 export function recommendStrategy(
   report: PackageReport,
   ctx?: TranslatorContext,
-  entryClass?: string | null
+  entryClass?: string | null,
+  opts?: { bestEffort?: boolean }
 ): Recommendation {
   const reasons: string[] = [];
   const validWasm = report.wasmAssets.filter((w) => w.valid);
@@ -112,7 +114,7 @@ export function recommendStrategy(
   let coverageOk: boolean | null = null;
   let coverageReasons: string[] = [];
   if (entry && ctx) {
-    const cov = assessTranslation(ctx, entry);
+    const cov = assessTranslation(ctx, entry, "main", "([Ljava/lang/String;)V", opts?.bestEffort ? { bestEffort: true } : {});
     coverageOk = cov.ok;
     coverageReasons = cov.reasons.map((r) => `${r.where}: ${r.reason}`);
   }
@@ -131,6 +133,13 @@ export function recommendStrategy(
   if (entry && ctx && coverageOk) {
     reasons.push(`Entry point ${entry} found; bytecode coverage assessment passed.`);
     reasons.push("Strategy B will translate the JVM bytecode to WebAssembly with the real Jar2Wasm translator.");
+    return { strategy: "B", reasons, jvmInWasmRequired: false, coverageOk };
+  }
+
+  if (entry && ctx && coverageOk === false && opts?.bestEffort) {
+    reasons.push(`Entry point ${entry} found; ${coverageReasons.length} coverage issue(s) become labeled runtime stubs instead of blocking conversion (best-effort mode):`);
+    for (const r of coverageReasons.slice(0, 6)) reasons.push(`  - ${r}`);
+    reasons.push("Strategy B will still convert the JAR; unsupported calls throw UnsupportedOperationException at runtime and are recorded in diagnostics/coverage.json.");
     return { strategy: "B", reasons, jvmInWasmRequired: false, coverageOk };
   }
 
@@ -204,6 +213,13 @@ export interface RunConversionOptions {
   entryClass?: string;
   initialPages?: number;
   maxPages?: number;
+  /** Full conversion config (limits + memory + networking). When set, it
+   *  supplies limits/pages and the bestEffort / socketGateway settings. */
+  config?: ConversionConfig;
+  /** Best-effort conversion override (wins over config.bestEffort). */
+  bestEffort?: boolean;
+  /** Socket gateway base URL override (wins over config.socketGateway). */
+  socketGateway?: string;
   onEvent: PipelineEventSink;
 }
 
@@ -214,6 +230,9 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
     if (e.type === "log") logs.push(e.message);
     opts.onEvent(e);
   };
+  const bestEffort = opts.bestEffort ?? opts.config?.bestEffort ?? false;
+  const socketGateway = (opts.socketGateway ?? opts.config?.socketGateway ?? "").trim().replace(/\/+$/, "");
+  const effectiveLimits = opts.config?.limits ?? opts.limits;
   const stageDurationsMs: number[] = STAGE_NAMES.map(() => 0);
   const stage = async <T>(idx: number, fn: () => Promise<T> | T): Promise<T> => {
     if (opts.signal?.cancelled) throw new ConversionError(idx, "Conversion cancelled by user.");
@@ -230,7 +249,7 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
       throw new ConversionError(idx, err instanceof Error ? err.message : String(err));
     }
   };
-  const limits = opts.limits ?? DEFAULT_LIMITS;
+  const limits = effectiveLimits ?? DEFAULT_LIMITS;
 
   // 1 — Validate upload -------------------------------------------------------
   if (opts.bytes.length === 0) throw new ConversionError(0, "Uploaded file is empty.");
@@ -308,7 +327,7 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
 
   // 7 — Strategy selection -----------------------------------------------------------
   const recommendation = await stage(6, () => {
-    const rec = recommendStrategy(report, ctx ?? undefined, entryClass ?? null);
+    const rec = recommendStrategy(report, ctx ?? undefined, entryClass ?? null, { bestEffort });
     logAll(emit, rec.reasons.map((r) => `Strategy: ${r}`));
     return rec;
   });
@@ -333,10 +352,15 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
     if (strategy === "B") {
       if (!entryClass) throw new ConversionError(7, "Strategy B requires an entry point class (no Main-Class / main() found).");
       if (!ctx) throw new ConversionError(7, "Strategy B requires compiled .class files.");
-      coverage = assessTranslation(ctx, entryClass);
-      if (!coverage.ok) {
+      coverage = assessTranslation(ctx, entryClass, "main", "([Ljava/lang/String;)V", { bestEffort });
+      if (!coverage.ok && !bestEffort) {
         logAll(emit, coverage.reasons.map((r) => `[coverage] ${r.where}: ${r.reason}`));
-        throw new ConversionError(7, `Bytecode translation refused by coverage assessment (${coverage.reasons.length} blocking issue(s)). No partial or faked output was produced; choose strategy D for a migration plan.`);
+        throw new ConversionError(7, `Bytecode translation refused by coverage assessment (${coverage.reasons.length} blocking issue(s)). No partial or faked output was produced; choose strategy D for a migration plan (or enable best-effort conversion to convert with labeled runtime stubs).`);
+      }
+      if (bestEffort && coverage.stubs.length > 0) {
+        emit({ type: "log", message: `Best-effort conversion: ${coverage.stubs.length} unsupported call site(s) will become labeled runtime stubs (UnsupportedOperationException):` });
+        for (const st of coverage.stubs.slice(0, 12)) emit({ type: "log", message: `  [stub] ${st}` });
+        if (coverage.stubs.length > 12) emit({ type: "log", message: `  …and ${coverage.stubs.length - 12} more (see coverage.json).` });
       }
       emit({ type: "log", message: `Coverage passed: ${coverage.reachable.size} method(s) reachable from ${entryClass}.main.` });
       for (const w of coverage.warnings.slice(0, 6)) emit({ type: "log", message: `[coverage-warning] ${w}` });
@@ -360,8 +384,9 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
     translated = await stage(8, () => {
       emit({ type: "progress", stage: 8, fraction: 0.05, message: "Emitting WebAssembly functions..." });
       const t = translateToWasm(ctx!, coverage!, entryClass!, "main", "([Ljava/lang/String;)V", {
-        initialPages: opts.initialPages,
-        maxPages: opts.maxPages,
+        initialPages: opts.initialPages ?? opts.config?.initialPages,
+        maxPages: opts.maxPages ?? opts.config?.maxPages,
+        bestEffort,
       });
       wasmBytesForOutput = t.wasm;
       emit({ type: "progress", stage: 8, fraction: 1, message: `Module emitted: ${formatBytes(t.wasm.length)}, ${t.functionCount} functions, ${t.importCount} host imports.` });
@@ -394,7 +419,8 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
       backend: backendId,
       toolVersions: buildInfo(),
       generatedAt: new Date().toISOString(),
-      memoryPages: opts.initialPages ? { initial: opts.initialPages, max: opts.maxPages ?? 1024 } : undefined,
+      memoryPages: (opts.initialPages ?? opts.config?.initialPages) ? { initial: opts.initialPages ?? opts.config!.initialPages!, max: opts.maxPages ?? opts.config?.maxPages ?? 1024 } : undefined,
+      runtimeConfig: (socketGateway || bestEffort) ? { socketGateway: socketGateway || undefined, bestEffort } : undefined,
     });
     emit({ type: "log", message: `Project skeleton generated: ${p.files.size} file(s) (index.html, runtime/, wasm/, src/, config/, diagnostics/).` });
     return p;

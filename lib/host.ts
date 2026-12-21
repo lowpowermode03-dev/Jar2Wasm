@@ -274,6 +274,7 @@ export function createHost(
     if (!s) return new Uint8Array(0);
     if (s.kind === "bais") return s.bytes as Uint8Array;
     if (s.kind === "fis") return vfsReadAll(s.path as string);
+    if (s.kind === "sockin") { sockEnsureData(recv); return sockRecOf(s.sock as number).inbox; }
     return new Uint8Array(0);
   }
   function streamReadBytes(recv: number, arr: number, off: number, len: number): number {
@@ -292,6 +293,18 @@ export function createHost(
     if (s.closed) { raiseExc("java/io/IOException"); return; }
     const chunk = bytes.subarray(off | 0, (off | 0) + (len | 0));
     if (s.kind === "baos") { for (const b of chunk) (s.bytes as number[]).push(b); return; }
+    if (s.kind === "sockout") {
+      const srec = sockRecOf(s.sock as number);
+      if (!srec.session) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return; }
+      for (const b of chunk) srec.outbox.push(b);
+      sockFlush(s.sock as number);
+      return;
+    }
+    if (s.kind === "httpout") {
+      const c = connRecOf(s.conn as number);
+      for (const b of chunk) c.bodyOut.push(b);
+      return;
+    }
     if (s.kind !== "fos") return;
     vfsWriteAt(s.path as string, s.pos as number, chunk);
     s.pos = (s.pos as number) + chunk.length;
@@ -402,6 +415,215 @@ export function createHost(
     let h = 0;
     for (let i = 0; i < s.length; i++) h = (31 * h + s.charCodeAt(i)) | 0;
     return h;
+  }
+
+  // ---- networking bridge: synchronous HTTP + socket gateway ----------------
+  // Browsers give Java no blocking network primitives: fetch/WebSocket are
+  // async and their callbacks cannot fire while the single-threaded WASM
+  // run() executes. Synchronous XMLHttpRequest is the one blocking transport
+  // left (deprecated but functional on the main thread), so HTTP goes over
+  // it directly, and raw sockets go over a tiny long-poll gateway the user
+  // runs next to their TCP server (gateway/socket-gateway.mjs). CORS rules
+  // of the hosting page apply to HTTP exactly as they would to fetch().
+  function raiseExcMsg(name: string, msg: string): void {
+    const cid = idByName.get(name) ?? 15;
+    const p = allocObj(cid, 16);
+    writeI32(p + 4, allocStringFromJs(msg));
+    writeI32(EXC_CELL_ADDR, p);
+  }
+  function syncXhr(method: string, url: string, headers: Array<[string, string]>, body: Uint8Array | null, timeoutMs: number): { status: number; statusText: string; headersText: string; body: Uint8Array } | null {
+    const XHR = (globalThis as any).XMLHttpRequest;
+    if (typeof XHR !== "function") return null;
+    try {
+      const xhr = new XHR();
+      xhr.open(method, url, false);
+      xhr.responseType = "arraybuffer";
+      for (const [k, v] of headers) { try { xhr.setRequestHeader(k, v); } catch { /* forbidden header name */ } }
+      if (timeoutMs > 0) { try { xhr.timeout = timeoutMs; } catch { /* noop */ } }
+      xhr.send(body ?? null);
+      const resp = xhr.response;
+      let bytes: Uint8Array;
+      try { bytes = new Uint8Array(resp as ArrayBuffer); } catch { bytes = new Uint8Array(0); }
+      let headersText = "";
+      try { headersText = xhr.getAllResponseHeaders() ?? ""; } catch { headersText = ""; }
+      return { status: xhr.status | 0, statusText: String(xhr.statusText ?? ""), headersText, body: bytes };
+    } catch {
+      return null;
+    }
+  }
+  function parseHeaderBlock(text: string): Map<string, string> {
+    const map = new Map<string, string>();
+    for (const line of text.split(/\r?\n/)) {
+      const i = line.indexOf(":");
+      if (i <= 0) continue;
+      const k = line.slice(0, i).trim().toLowerCase();
+      const v = line.slice(i + 1).trim();
+      const prev = map.get(k);
+      map.set(k, prev === undefined ? v : prev + ", " + v);
+    }
+    return map;
+  }
+  function b64encode(bytes: Uint8Array): string {
+    let s = "";
+    const CH = 0x8000;
+    for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode(...bytes.subarray(i, i + CH));
+    return btoa(s);
+  }
+  function b64decode(text: string): Uint8Array {
+    const bin = atob(text);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function syncJson(method: string, url: string, obj: unknown, timeoutMs: number): { status: number; json: any } | null {
+    const hasBody = obj !== undefined;
+    const body = hasBody ? new TextEncoder().encode(JSON.stringify(obj)) : null;
+    const res = syncXhr(method, url, hasBody ? [["Content-Type", "application/json"], ["Accept", "application/json"]] : [["Accept", "application/json"]], body, timeoutMs);
+    if (!res) return null;
+    let json: any = null;
+    try { json = JSON.parse(new TextDecoder().decode(res.body)); } catch { json = null; }
+    return { status: res.status, json };
+  }
+  function gatewayBase(): string {
+    try {
+      const g = (globalThis as any).__JAR2WASM_SOCKET_GATEWAY__;
+      return typeof g === "string" ? g.replace(/\/+$/, "") : "";
+    } catch { return ""; }
+  }
+  function allocBais(bytes: Uint8Array): number {
+    const p = allocObj(idByName.get("java/io/ByteArrayInputStream") ?? 18, 16);
+    HK.set(p, { kind: "bais", bytes, pos: 0, closed: false });
+    return p;
+  }
+  function allocUrlFromExt(ext: string): number {
+    const p = allocObj(idByName.get("java/net/URL") ?? 61, 16);
+    HK.set(p, urlParse(ext, null));
+    return p;
+  }
+  // --- URLConnection / HttpURLConnection state ---
+  interface ConnRec {
+    kind: string; urlExt: string; method: string; headers: Array<[string, string]>;
+    doOutput: boolean; doInput: boolean; useCaches: boolean; bodyOut: number[];
+    connected: boolean; status: number; statusText: string;
+    respHeaders: Map<string, string>; respBody: Uint8Array; errorBody: Uint8Array | null;
+    connectTimeout: number; readTimeout: number;
+  }
+  function freshConnRec(urlExt: string): ConnRec {
+    return { kind: "urlconn", urlExt, method: "GET", headers: [], doOutput: false, doInput: true, useCaches: true, bodyOut: [], connected: false, status: 0, statusText: "", respHeaders: new Map(), respBody: new Uint8Array(0), errorBody: null, connectTimeout: 0, readTimeout: 0 };
+  }
+  function connRecOf(recv: number): ConnRec {
+    return st(recv, () => freshConnRec("")) as ConnRec;
+  }
+  function connConnectImpl(recv: number): void {
+    const s = connRecOf(recv);
+    if (s.connected) return;
+    const headers: Array<[string, string]> = [...s.headers];
+    let body: Uint8Array | null = null;
+    if (s.doOutput) {
+      body = Uint8Array.from(s.bodyOut);
+      if (!headers.some((h) => h[0].toLowerCase() === "content-type")) headers.push(["Content-Type", "application/octet-stream"]);
+    }
+    const res = syncXhr(s.method, s.urlExt, headers, body, Math.max(s.connectTimeout, s.readTimeout));
+    if (!res || res.status === 0) { raiseExcMsg("java/net/ConnectException", `failed to connect to ${s.urlExt}`); return; }
+    s.status = res.status;
+    s.statusText = res.statusText;
+    s.respHeaders = parseHeaderBlock(res.headersText);
+    if (res.status >= 400) { s.errorBody = res.body; s.respBody = new Uint8Array(0); }
+    else s.respBody = res.body;
+    s.connected = true;
+  }
+  // --- Socket state + gateway client ---
+  interface SockRec {
+    kind: string; host: string; port: number; session: string | null;
+    inbox: Uint8Array; outbox: number[]; closed: boolean; connected: boolean;
+    shutdownIn: boolean; shutdownOut: boolean; soTimeout: number;
+  }
+  function freshSockRec(): SockRec {
+    return { kind: "socket", host: "", port: 0, session: null, inbox: new Uint8Array(0), outbox: [], closed: false, connected: false, shutdownIn: false, shutdownOut: false, soTimeout: 0 };
+  }
+  function sockRecOf(recv: number): SockRec {
+    return st(recv, () => freshSockRec()) as SockRec;
+  }
+  function sockConnectImpl(recv: number, host: string, port: number): void {
+    const s = sockRecOf(recv);
+    s.host = host; s.port = port | 0;
+    const gw = gatewayBase();
+    if (gw === "") {
+      raiseExcMsg("java/net/SocketException", "no socket gateway configured: raw TCP cannot run in a browser tab; run gateway/socket-gateway.mjs and set __JAR2WASM_SOCKET_GATEWAY__");
+      return;
+    }
+    const res = syncJson("POST", gw + "/connect", { host, port: s.port }, 15000);
+    if (!res || res.status !== 200 || !res.json || typeof res.json.session !== "string") {
+      raiseExcMsg("java/net/ConnectException", `gateway could not connect to ${host}:${s.port}`);
+      return;
+    }
+    s.session = res.json.session;
+    s.connected = true;
+  }
+  function sockFlush(recv: number): void {
+    const s = sockRecOf(recv);
+    if (!s.session || s.outbox.length === 0) return;
+    const data = b64encode(Uint8Array.from(s.outbox));
+    s.outbox = [];
+    const res = syncJson("POST", gatewayBase() + "/send", { session: s.session, data }, 15000);
+    if (!res || res.status !== 200) raiseExcMsg("java/net/SocketException", "socket gateway send failed");
+  }
+  function sockPollRound(s: SockRec, waitMs: number): boolean {
+    if (!s.session) return false;
+    const gw = gatewayBase();
+    const res = syncJson("GET", `${gw}/recv?session=${encodeURIComponent(s.session)}&timeout=${waitMs}`, undefined, 0);
+    if (!res || res.status !== 200 || !res.json) { s.closed = true; return false; }
+    if (typeof res.json.data === "string" && res.json.data.length > 0) {
+      const chunk = b64decode(res.json.data);
+      const merged = new Uint8Array(s.inbox.length + chunk.length);
+      merged.set(s.inbox); merged.set(chunk, s.inbox.length);
+      s.inbox = merged;
+    }
+    if (res.json.closed) s.closed = true;
+    return true;
+  }
+  function sockEnsureData(streamRecv: number): void {
+    const stRec = HK.get(streamRecv);
+    if (!stRec || stRec.kind !== "sockin") return;
+    const s = sockRecOf(stRec.sock as number);
+    const start = Date.now();
+    while ((stRec.pos as number) >= s.inbox.length) {
+      if (s.closed || s.session === null || s.shutdownIn) break;
+      const timeout = s.soTimeout | 0;
+      let waitMs = 25000;
+      if (timeout > 0) {
+        const remaining = timeout - (Date.now() - start);
+        if (remaining <= 0) { raiseExcMsg("java/net/SocketTimeoutException", "read timed out"); break; }
+        waitMs = Math.min(waitMs, remaining);
+      }
+      if (!sockPollRound(s, waitMs)) break;
+    }
+  }
+  function isIpv4Literal(h: string): boolean {
+    const parts = h.split(".");
+    if (parts.length !== 4) return false;
+    return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+  }
+  function resolveHostAddr(host: string): string {
+    if (isIpv4Literal(host)) return host;
+    if (host.toLowerCase() === "localhost") return "127.0.0.1";
+    return host; // no DNS in the browser runtime; hostname passes through
+  }
+  function inetAlloc(host: string, addr: string): number {
+    const p = allocObj(idByName.get("java/net/InetAddress") ?? 72, 16);
+    HK.set(p, { kind: "inet", host, addr });
+    return p;
+  }
+  function inetRecOf(recv: number): { kind: string; host: string; addr: string } {
+    return st(recv, () => ({ kind: "inet", host: "", addr: "" }));
+  }
+  function isaAlloc(host: string, addr: string, port: number): number {
+    const p = allocObj(idByName.get("java/net/InetSocketAddress") ?? 73, 16);
+    HK.set(p, { kind: "isa", host, addr, port });
+    return p;
+  }
+  function isaRecOf(recv: number): { kind: string; host: string; addr: string; port: number } {
+    return st(recv, () => ({ kind: "isa", host: "", addr: "", port: 0 }));
   }
 
   function allocObj(cid: number, size = 16): number {
@@ -2177,6 +2399,255 @@ export function createHost(
     },
     dimHashCode: (recv: number) => (31 * readI32(recv + 8) + readI32(recv + 12)) | 0,
     dimToString: (recv: number) => allocStringFromJs(`java.awt.Dimension[width=${readI32(recv + 8)},height=${readI32(recv + 12)}]`),
+    // --- networking bridge ---
+    raiseUnsupported: (msgPtr: number) => {
+      const cid = idByName.get("java/lang/UnsupportedOperationException") ?? 32;
+      const p = allocObj(cid, 16);
+      writeI32(p + 4, msgPtr | 0);
+      writeI32(EXC_CELL_ADDR, p);
+    },
+    urlOpenStream: (recv: number) => {
+      const ext = urlExternal(urlRecOf(recv));
+      const res = syncXhr("GET", ext, [], null, 0);
+      if (!res || res.status === 0) { raiseExcMsg("java/net/ConnectException", `failed to connect to ${ext}`); return 0; }
+      if (res.status >= 400) { raiseExcMsg("java/io/FileNotFoundException", `${ext} -> HTTP ${res.status}`); return 0; }
+      return allocBais(res.body);
+    },
+    urlOpenConnection: (recv: number) => {
+      const p = allocObj(idByName.get("java/net/HttpURLConnection") ?? 75, 16);
+      HK.set(p, freshConnRec(urlExternal(urlRecOf(recv))));
+      return p;
+    },
+    urlOpenConnectionProxy: (recv: number, _proxy: number) => {
+      const p = allocObj(idByName.get("java/net/HttpURLConnection") ?? 75, 16);
+      HK.set(p, freshConnRec(urlExternal(urlRecOf(recv))));
+      return p;
+    },
+    urlConnAlloc: (recv: number, urlPtr: number) => {
+      HK.set(recv, freshConnRec(urlExternal(urlRecOf(urlPtr))));
+    },
+    connConnect: (recv: number) => { connConnectImpl(recv); },
+    connGetInputStream: (recv: number) => {
+      connConnectImpl(recv);
+      const s = connRecOf(recv);
+      if (!s.connected) return 0;
+      if (s.status >= 400) { raiseExcMsg("java/io/FileNotFoundException", `${s.urlExt} -> HTTP ${s.status}`); return 0; }
+      return allocBais(s.respBody);
+    },
+    connGetErrorStream: (recv: number) => {
+      connConnectImpl(recv);
+      const s = connRecOf(recv);
+      return s.errorBody ? allocBais(s.errorBody) : 0;
+    },
+    connGetOutputStream: (recv: number) => {
+      const s = connRecOf(recv);
+      if (!s.doOutput) { raiseExcMsg("java/net/ProtocolException", "cannot write to a URLConnection that is not set to doOutput"); return 0; }
+      const p = allocObj(idByName.get("java/io/OutputStream") ?? 77, 16);
+      HK.set(p, { kind: "httpout", conn: recv, closed: false });
+      return p;
+    },
+    connGetURL: (recv: number) => allocUrlFromExt(connRecOf(recv).urlExt),
+    connGetResponseCode: (recv: number) => { connConnectImpl(recv); return connRecOf(recv).status; },
+    connGetResponseMessage: (recv: number) => { connConnectImpl(recv); return allocStringFromJs(connRecOf(recv).statusText); },
+    connSetRequestMethod: (recv: number, methodPtr: number) => {
+      const s = connRecOf(recv);
+      if (s.connected) { raiseExcMsg("java/net/ProtocolException", "cannot reset HTTP method after connect"); return; }
+      s.method = readString(methodPtr).toUpperCase();
+    },
+    connGetRequestMethod: (recv: number) => allocStringFromJs(connRecOf(recv).method),
+    connSetRequestProperty: (recv: number, keyPtr: number, valPtr: number) => {
+      const s = connRecOf(recv);
+      const k = readString(keyPtr);
+      s.headers = s.headers.filter(([h]) => h.toLowerCase() !== k.toLowerCase());
+      s.headers.push([k, readString(valPtr)]);
+    },
+    connAddRequestProperty: (recv: number, keyPtr: number, valPtr: number) => {
+      connRecOf(recv).headers.push([readString(keyPtr), readString(valPtr)]);
+    },
+    connGetRequestProperty: (recv: number, keyPtr: number) => {
+      const k = readString(keyPtr).toLowerCase();
+      const hit = connRecOf(recv).headers.find(([h]) => h.toLowerCase() === k);
+      return hit ? allocStringFromJs(hit[1]) : 0;
+    },
+    connSetDoOutput: (recv: number, v: number) => { connRecOf(recv).doOutput = v !== 0; },
+    connGetDoOutput: (recv: number) => (connRecOf(recv).doOutput ? 1 : 0),
+    connSetDoInput: (recv: number, v: number) => { connRecOf(recv).doInput = v !== 0; },
+    connSetUseCaches: (recv: number, v: number) => { connRecOf(recv).useCaches = v !== 0; },
+    connSetConnectTimeout: (recv: number, v: number) => { connRecOf(recv).connectTimeout = v | 0; },
+    connSetReadTimeout: (recv: number, v: number) => { connRecOf(recv).readTimeout = v | 0; },
+    connGetHeaderField: (recv: number, namePtr: number) => {
+      connConnectImpl(recv);
+      const v = connRecOf(recv).respHeaders.get(readString(namePtr).toLowerCase());
+      return v === undefined ? 0 : allocStringFromJs(v);
+    },
+    connGetHeaderFieldKey: (recv: number, n: number) => {
+      connConnectImpl(recv);
+      const entries = [...connRecOf(recv).respHeaders.entries()];
+      const i = n | 0;
+      return i >= 0 && i < entries.length ? allocStringFromJs(entries[i][0]) : 0;
+    },
+    connGetHeaderFieldAt: (recv: number, n: number) => {
+      connConnectImpl(recv);
+      const entries = [...connRecOf(recv).respHeaders.entries()];
+      const i = n | 0;
+      return i >= 0 && i < entries.length ? allocStringFromJs(entries[i][1]) : 0;
+    },
+    connGetHeaderFields: () => 0,
+    connGetContentType: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("content-type");
+      return v === undefined ? 0 : allocStringFromJs(v);
+    },
+    connGetContentLength: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("content-length");
+      if (v === undefined) return -1;
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) ? n | 0 : -1;
+    },
+    connGetContentLengthLong: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("content-length");
+      if (v === undefined) return BigInt(-1);
+      const n = parseInt(v, 10);
+      return Number.isFinite(n) ? BigInt(n) : BigInt(-1);
+    },
+    connGetContentEncoding: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("content-encoding");
+      return v === undefined ? 0 : allocStringFromJs(v);
+    },
+    connGetLastModified: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("last-modified");
+      if (v === undefined) return BigInt(0);
+      const t = Date.parse(v);
+      return BigInt(Number.isFinite(t) ? t : 0);
+    },
+    connGetDate: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("date");
+      if (v === undefined) return BigInt(0);
+      const t = Date.parse(v);
+      return BigInt(Number.isFinite(t) ? t : 0);
+    },
+    connGetExpiration: (recv: number) => {
+      const v = connRecOf(recv).respHeaders.get("expires");
+      if (v === undefined) return BigInt(0);
+      const t = Date.parse(v);
+      return BigInt(Number.isFinite(t) ? t : 0);
+    },
+    connDisconnect: (recv: number) => {
+      const s = connRecOf(recv);
+      s.connected = false; s.status = 0; s.statusText = "";
+      s.respHeaders = new Map(); s.respBody = new Uint8Array(0); s.errorBody = null;
+    },
+    connUsingProxy: () => 0,
+    httpGetInstanceFollowRedirects: () => 1,
+    httpSetInstanceFollowRedirects: () => undefined,
+    sockInitEmpty: (recv: number) => { HK.set(recv, freshSockRec()); },
+    sockInitHostPort: (recv: number, hostPtr: number, port: number) => {
+      HK.set(recv, freshSockRec());
+      sockConnectImpl(recv, readString(hostPtr), port | 0);
+    },
+    sockInitAddrPort: (recv: number, addrRecv: number, port: number) => {
+      HK.set(recv, freshSockRec());
+      const a = inetRecOf(addrRecv);
+      sockConnectImpl(recv, a.host, port | 0);
+    },
+    sockInitHostPortBind: (recv: number, hostPtr: number, port: number) => {
+      HK.set(recv, freshSockRec());
+      sockConnectImpl(recv, readString(hostPtr), port | 0);
+    },
+    sockInitAddrPortBind: (recv: number, addrRecv: number, port: number) => {
+      HK.set(recv, freshSockRec());
+      const a = inetRecOf(addrRecv);
+      sockConnectImpl(recv, a.host, port | 0);
+    },
+    sockConnectAddr: (recv: number, addrRecv: number) => {
+      const a = isaRecOf(addrRecv);
+      sockConnectImpl(recv, a.host, a.port | 0);
+    },
+    sockConnectAddrTimeout: (recv: number, addrRecv: number, _timeout: number) => {
+      const a = isaRecOf(addrRecv);
+      sockConnectImpl(recv, a.host, a.port | 0);
+    },
+    sockGetInputStream: (recv: number) => {
+      const s = sockRecOf(recv);
+      if (!s.connected) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return 0; }
+      const p = allocObj(idByName.get("java/io/InputStream") ?? 76, 16);
+      HK.set(p, { kind: "sockin", sock: recv, pos: 0, closed: false });
+      return p;
+    },
+    sockGetOutputStream: (recv: number) => {
+      const s = sockRecOf(recv);
+      if (!s.connected) { raiseExcMsg("java/net/SocketException", "socket is not connected"); return 0; }
+      const p = allocObj(idByName.get("java/io/OutputStream") ?? 77, 16);
+      HK.set(p, { kind: "sockout", sock: recv, closed: false });
+      return p;
+    },
+    sockClose: (recv: number) => {
+      const s = sockRecOf(recv);
+      if (s.closed) return;
+      s.closed = true;
+      if (s.session) {
+        syncJson("POST", gatewayBase() + "/close", { session: s.session }, 5000);
+        s.session = null;
+      }
+    },
+    sockIsClosed: (recv: number) => (sockRecOf(recv).closed ? 1 : 0),
+    sockIsConnected: (recv: number) => (sockRecOf(recv).connected ? 1 : 0),
+    sockGetInetAddress: (recv: number) => {
+      const s = sockRecOf(recv);
+      return s.connected ? inetAlloc(s.host, resolveHostAddr(s.host)) : 0;
+    },
+    sockGetPort: (recv: number) => sockRecOf(recv).port | 0,
+    sockGetLocalPort: (recv: number) => sockRecOf(recv).port | 0,
+    sockGetRemoteSocketAddress: (recv: number) => {
+      const s = sockRecOf(recv);
+      return isaAlloc(s.host, resolveHostAddr(s.host), s.port);
+    },
+    sockSetTcpNoDelay: () => undefined,
+    sockSetSoTimeout: (recv: number, v: number) => { sockRecOf(recv).soTimeout = v | 0; },
+    sockShutdownInput: (recv: number) => { sockRecOf(recv).shutdownIn = true; },
+    sockShutdownOutput: (recv: number) => { sockRecOf(recv).shutdownOut = true; },
+    sockToString: (recv: number) => {
+      const s = sockRecOf(recv);
+      return allocStringFromJs(`Socket[addr=${s.host},port=${s.port}]`);
+    },
+    inetGetByName: (hostPtr: number) => {
+      const h = readString(hostPtr);
+      if (h === "") { raiseExcMsg("java/net/UnknownHostException", "empty host name"); return 0; }
+      return inetAlloc(h, resolveHostAddr(h));
+    },
+    inetGetLocalHost: () => inetAlloc("localhost", "127.0.0.1"),
+    inetGetHostName: (recv: number) => allocStringFromJs(inetRecOf(recv).host),
+    inetGetHostAddress: (recv: number) => allocStringFromJs(inetRecOf(recv).addr),
+    inetToString: (recv: number) => {
+      const a = inetRecOf(recv);
+      return allocStringFromJs(a.host === a.addr ? a.addr : `${a.host}/${a.addr}`);
+    },
+    inetEquals: (recv: number, other: number) => {
+      if (other === 0) return 0;
+      const o = HK.get(other);
+      return o && o.kind === "inet" && o.addr === inetRecOf(recv).addr ? 1 : 0;
+    },
+    inetHashCode: (recv: number) => javaStringHash(inetRecOf(recv).addr),
+    isaInitHostPort: (recv: number, hostPtr: number, port: number) => {
+      const h = readString(hostPtr);
+      HK.set(recv, { kind: "isa", host: h, addr: resolveHostAddr(h), port: port | 0 });
+    },
+    isaInitAddrPort: (recv: number, addrRecv: number, port: number) => {
+      const a = inetRecOf(addrRecv);
+      HK.set(recv, { kind: "isa", host: a.host, addr: a.addr, port: port | 0 });
+    },
+    isaInitPort: (recv: number, port: number) => {
+      HK.set(recv, { kind: "isa", host: "localhost", addr: "127.0.0.1", port: port | 0 });
+    },
+    isaGetHostString: (recv: number) => allocStringFromJs(isaRecOf(recv).host),
+    isaGetHostName: (recv: number) => {
+      const a = isaRecOf(recv);
+      return allocStringFromJs(isIpv4Literal(a.host) ? a.addr : a.host);
+    },
+    isaGetPort: (recv: number) => isaRecOf(recv).port | 0,
+    isaToString: (recv: number) => {
+      const a = isaRecOf(recv);
+      return allocStringFromJs(a.host === a.addr ? `${a.addr}:${a.port}` : `${a.host}/${a.addr}:${a.port}`);
+    },
 
     breaderInit: (recv: number, reader: number) => { HK.set(recv, { kind: "breader", src: reader | 0, buf: "", pos: 0, eof: false }); },
     breaderReadLine: (recv: number) => {

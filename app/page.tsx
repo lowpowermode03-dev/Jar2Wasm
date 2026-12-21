@@ -328,6 +328,7 @@ export default function ConverterPage() {
         strategy: item.strategyChoice,
         backend: item.backendChoice,
         limits: configRef.current.limits,
+        config: configRef.current,
         signal: token,
         entryClass: item.entryChoice.trim() ? item.entryChoice.trim() : undefined,
         initialPages: configRef.current.initialPages,
@@ -848,7 +849,7 @@ function ResultSection({ item, config }: { item: QueueItem; config: ConversionCo
     preview = html ? (
       <PreviewPanel mode="html" htmlDoc={html} title="Run the packaged application" />
     ) : wasmBytes ? (
-      <PreviewPanel mode="worker" wasmBytes={wasmBytes} title="Run the packaged application" />
+      <PreviewPanel mode="worker" wasmBytes={wasmBytes} title="Run the packaged application" socketGateway={config.socketGateway} />
     ) : (
       <div className="banner banner-info">This package has no HTML entry point or runnable WASM export to preview. Download the project to inspect it.</div>
     );

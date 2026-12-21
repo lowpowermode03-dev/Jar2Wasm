@@ -95,6 +95,18 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
   const markThrowPc = (off: number) => {
     if (method.exceptions.length) { em.i32c(off); em.localSet(em.L_throwPc); }
   };
+  // Best-effort stub call: raise UnsupportedOperationException via host.
+  // Execution never continues past checkExc (the host always sets EXC_CELL),
+  // hence the trailing unreachable for the validator.
+  const emitStubCall = (message: string) => {
+    const ptr = args.stringPtrOf.get(message);
+    if (ptr === undefined) throw new Error(`Best-effort stub message not interned: ${message}`);
+    markThrowPc(curIns);
+    em.i32c(ptr);
+    b(OP.call); raw(uleb(hostImportIndex("raiseUnsupported")));
+    checkExc();
+    b(OP.unreachable);
+  };
   // After a wasm-to-wasm call: if the callee left a pending exception, go to $pad.
   const checkExc = () => {
     em.i32c(EXC_CELL); b(OP.i32_load, 2, 0);
@@ -208,13 +220,14 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
   type DispatchAction =
     | { kind: "func"; funcIdx: number }
     | { kind: "import"; importName: string }
-    | { kind: "inline"; id: string };
+    | { kind: "inline"; id: string }
+    | { kind: "stub"; message: string };
   interface Group { classIds: number[]; action: DispatchAction }
 
   const buildGroups = (declaring: string, name: string, desc: string): { groups: Group[]; fallback: DispatchAction | null } => {
     const groups = new Map<string, Group>();
     const addGroup = (classId: number, action: DispatchAction) => {
-      const k = action.kind === "func" ? `f${action.funcIdx}` : action.kind === "import" ? `i${action.importName}` : `n${action.id}`;
+      const k = action.kind === "func" ? `f${action.funcIdx}` : action.kind === "import" ? `i${action.importName}` : action.kind === "stub" ? `s${action.message}` : `n${action.id}`;
       let g = groups.get(k);
       if (!g) { g = { classIds: [], action }; groups.set(k, g); }
       if (!g.classIds.includes(classId)) g.classIds.push(classId);
@@ -235,6 +248,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
       if (plan.type === "host") addGroup(pid, { kind: "import", importName: plan.importName });
       else if (plan.type === "inline") addGroup(pid, { kind: "inline", id: plan.id });
       else if (plan.type === "noop") addGroup(pid, { kind: "inline", id: "noop" });
+      else if (plan.type === "stub") addGroup(pid, { kind: "stub", message: plan.message });
     }
     // fallback
     let fallback: DispatchAction | null = null;
@@ -253,6 +267,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
       if (plan.type === "host") fallback = { kind: "import", importName: plan.importName };
       else if (plan.type === "inline") fallback = { kind: "inline", id: plan.id };
       else if (plan.type === "noop") fallback = { kind: "inline", id: "noop" };
+      else if (plan.type === "stub") fallback = { kind: "stub", message: plan.message };
     }
     return { groups: [...groups.values()], fallback };
   };
@@ -360,7 +375,20 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
       ["i32", ...md2.params.map((p) => wasmTypeOf(p))],
       retT.kind === "void" ? [] : [wasmTypeOf(retT)]
     );
+    const stubMsgPtr = (message: string): number => {
+      const ptr = args.stringPtrOf.get(message);
+      if (ptr === undefined) throw new Error(`Best-effort stub message not interned: ${message}`);
+      return ptr;
+    };
     const emitAction = (action: DispatchAction) => {
+      if (action.kind === "stub") {
+        markThrowPc(curIns);
+        em.i32c(stubMsgPtr(action.message));
+        b(OP.call); raw(uleb(hostImportIndex("raiseUnsupported")));
+        checkExc();
+        b(OP.unreachable);
+        return;
+      }
       if (mode === "slot" && retT.kind !== "void") slotAddrS(resultSlot);
       if (action.kind === "func") {
         loadI32(recvSlot);
@@ -954,6 +982,11 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
             if (nm !== "getstatic") throw new Error(`putstatic on pseudo-constant ${ref.owner}.${ref.name} unsupported`);
             pushVal(h(), () => { em.i32c(pseudoPtr); b(OP.i64_extend_i32_u); }); S.h++; break;
           }
+          const intConst = args.pseudoIntStatics.get(`${ref.owner}.${ref.name}`);
+          if (intConst !== undefined) {
+            if (nm !== "getstatic") throw new Error(`putstatic on pseudo-constant ${ref.owner}.${ref.name} unsupported`);
+            pushVal(h(), () => { em.i32c(intConst); b(OP.i64_extend_i32_u); }); S.h++; break;
+          }
           const addrInfo = args.staticAddrOf(ref.owner, ref.name, ref.descriptor);
           if (!addrInfo) throw new Error(`Static field not found ${ref.owner}.${ref.name}`);
           const t = parseFieldDescriptor(ref.descriptor);
@@ -1045,6 +1078,11 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
               S.h = resultSlot;
               break;
             }
+            if (plan.type === "stub") {
+              emitStubCall(plan.message);
+              S.h = resultSlot;
+              break;
+            }
             throw new Error(`Unsupported ctor ${ref.owner}${ref.descriptor}`);
           }
           if (nm === "invokespecial") {
@@ -1091,6 +1129,8 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
                 emitInlineExpr(plan.id, resultSlot, callMd, true);
                 finishStore(callMd.returns);
               }
+            } else if (plan.type === "stub") {
+              emitStubCall(plan.message);
             } else {
               throw new Error(`Unsupported static call ${ref.owner}.${ref.name}`);
             }

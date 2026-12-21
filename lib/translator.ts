@@ -98,6 +98,18 @@ export const CLASS_IDS = {
   DIMENSION: 63,
   AWT_EXCEPTION: 64,
   FILE_NOT_FOUND_EXCEPTION: 65,
+  SOCKET: 66,
+  SOCKET_EXCEPTION: 67,
+  CONNECT_EXCEPTION: 68,
+  UNKNOWN_HOST_EXCEPTION: 69,
+  PROTOCOL_EXCEPTION: 70,
+  SOCKET_TIMEOUT_EXCEPTION: 71,
+  INET_ADDRESS: 72,
+  INET_SOCKET_ADDRESS: 73,
+  URL_CONNECTION: 74,
+  HTTP_URL_CONNECTION: 75,
+  INPUT_STREAM: 76,
+  OUTPUT_STREAM: 77,
   ARRAY: -1,
 } as const;
 
@@ -165,7 +177,16 @@ const PSEUDO_SUPER: Record<string, string[]> = {
   "java/net/URL": ["java/lang/Object"],
   "java/awt/Point": ["java/awt/Point2D", "java/lang/Object"],
   "java/awt/Dimension": ["java/lang/Object"],
-  "java/awt/AWTException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/awt/AWTException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],  "java/net/Socket": ["java/lang/Object"],
+  "java/net/SocketException": ["java/io/IOException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/net/ConnectException": ["java/net/SocketException", "java/io/IOException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/net/UnknownHostException": ["java/io/IOException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/net/ProtocolException": ["java/io/IOException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/net/SocketTimeoutException": ["java/io/InterruptedIOException", "java/io/IOException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/net/InetAddress": ["java/lang/Object"],
+  "java/net/InetSocketAddress": ["java/net/SocketAddress", "java/lang/Object"],
+  "java/net/URLConnection": ["java/lang/Object"],
+  "java/net/HttpURLConnection": ["java/net/URLConnection", "java/lang/Object"],
 };
 
 const PSEUDO_INTERFACES: Record<string, string[]> = {
@@ -205,7 +226,13 @@ const PSEUDO_INTERFACES: Record<string, string[]> = {
   "java/net/URL": ["java/lang/Object"],
   "java/awt/Point": ["java/awt/Point2D", "java/lang/Object"],
   "java/awt/Dimension": ["java/lang/Object"],
-  "java/awt/AWTException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/awt/AWTException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],  "java/net/Socket": [],
+  "java/net/InetAddress": [],
+  "java/net/InetSocketAddress": [],
+  "java/net/URLConnection": [],
+  "java/net/HttpURLConnection": [],
+  "java/io/InputStream": [],
+  "java/io/OutputStream": [],
 };
 
 const PSEUDO_SIZE: Record<string, number> = {
@@ -273,7 +300,18 @@ const PSEUDO_SIZE: Record<string, number> = {
   "java/net/URL": 16,
   "java/awt/Point": 16,
   "java/awt/Dimension": 16,
-  "java/awt/AWTException": 32,
+  "java/awt/AWTException": 32,  "java/io/InputStream": 16,
+  "java/io/OutputStream": 16,
+  "java/net/Socket": 16,
+  "java/net/SocketException": 16,
+  "java/net/ConnectException": 16,
+  "java/net/UnknownHostException": 16,
+  "java/net/ProtocolException": 16,
+  "java/net/SocketTimeoutException": 16,
+  "java/net/InetAddress": 16,
+  "java/net/InetSocketAddress": 16,
+  "java/net/URLConnection": 16,
+  "java/net/HttpURLConnection": 16,
 };
 
 const PSEUDO_CLASS_OF: Record<string, number> = {
@@ -342,6 +380,18 @@ const PSEUDO_CLASS_OF: Record<string, number> = {
   "java/awt/Point": CLASS_IDS.POINT,
   "java/awt/Dimension": CLASS_IDS.DIMENSION,
   "java/awt/AWTException": CLASS_IDS.AWT_EXCEPTION,
+  "java/io/InputStream": CLASS_IDS.INPUT_STREAM,
+  "java/io/OutputStream": CLASS_IDS.OUTPUT_STREAM,
+  "java/net/Socket": CLASS_IDS.SOCKET,
+  "java/net/SocketException": CLASS_IDS.SOCKET_EXCEPTION,
+  "java/net/ConnectException": CLASS_IDS.CONNECT_EXCEPTION,
+  "java/net/UnknownHostException": CLASS_IDS.UNKNOWN_HOST_EXCEPTION,
+  "java/net/ProtocolException": CLASS_IDS.PROTOCOL_EXCEPTION,
+  "java/net/SocketTimeoutException": CLASS_IDS.SOCKET_TIMEOUT_EXCEPTION,
+  "java/net/InetAddress": CLASS_IDS.INET_ADDRESS,
+  "java/net/InetSocketAddress": CLASS_IDS.INET_SOCKET_ADDRESS,
+  "java/net/URLConnection": CLASS_IDS.URL_CONNECTION,
+  "java/net/HttpURLConnection": CLASS_IDS.HTTP_URL_CONNECTION,
 };
 
 
@@ -411,6 +461,18 @@ export const PSEUDO_ID_MAP: Record<string, number> = {
   "java/awt/Point": CLASS_IDS.POINT,
   "java/awt/Dimension": CLASS_IDS.DIMENSION,
   "java/awt/AWTException": CLASS_IDS.AWT_EXCEPTION,
+  "java/io/InputStream": CLASS_IDS.INPUT_STREAM,
+  "java/io/OutputStream": CLASS_IDS.OUTPUT_STREAM,
+  "java/net/Socket": CLASS_IDS.SOCKET,
+  "java/net/SocketException": CLASS_IDS.SOCKET_EXCEPTION,
+  "java/net/ConnectException": CLASS_IDS.CONNECT_EXCEPTION,
+  "java/net/UnknownHostException": CLASS_IDS.UNKNOWN_HOST_EXCEPTION,
+  "java/net/ProtocolException": CLASS_IDS.PROTOCOL_EXCEPTION,
+  "java/net/SocketTimeoutException": CLASS_IDS.SOCKET_TIMEOUT_EXCEPTION,
+  "java/net/InetAddress": CLASS_IDS.INET_ADDRESS,
+  "java/net/InetSocketAddress": CLASS_IDS.INET_SOCKET_ADDRESS,
+  "java/net/URLConnection": CLASS_IDS.URL_CONNECTION,
+  "java/net/HttpURLConnection": CLASS_IDS.HTTP_URL_CONNECTION,
 };
 
 export const OUT_PTR = 8;
@@ -424,6 +486,50 @@ export const HEAP_CELL = 4;
 export const EXC_CELL = 32;
 /** Built-in exception classes materialized as singletons in the static image
  * so runtime traps (NPE, /0, bounds, ...) can raise them without allocating. */
+/** Integer constants on pseudo classes (HttpURLConnection.HTTP_OK etc.),
+ *  materialized as immediate values at getstatic sites. */
+export const PSEUDO_INT_STATICS: Record<string, number> = {
+  "java/net/HttpURLConnection.HTTP_CONTINUE": 100,
+  "java/net/HttpURLConnection.HTTP_SWITCHING_PROTOCOLS": 101,
+  "java/net/HttpURLConnection.HTTP_OK": 200,
+  "java/net/HttpURLConnection.HTTP_CREATED": 201,
+  "java/net/HttpURLConnection.HTTP_ACCEPTED": 202,
+  "java/net/HttpURLConnection.HTTP_NON_AUTHORITATIVE": 203,
+  "java/net/HttpURLConnection.HTTP_NO_CONTENT": 204,
+  "java/net/HttpURLConnection.HTTP_RESET": 205,
+  "java/net/HttpURLConnection.HTTP_PARTIAL": 206,
+  "java/net/HttpURLConnection.HTTP_MULTI_STATUS": 207,
+  "java/net/HttpURLConnection.HTTP_MULT_CHOICE": 300,
+  "java/net/HttpURLConnection.HTTP_MOVED_PERM": 301,
+  "java/net/HttpURLConnection.HTTP_MOVED_TEMP": 302,
+  "java/net/HttpURLConnection.HTTP_SEE_OTHER": 303,
+  "java/net/HttpURLConnection.HTTP_NOT_MODIFIED": 304,
+  "java/net/HttpURLConnection.HTTP_USE_PROXY": 305,
+  "java/net/HttpURLConnection.HTTP_TEMP_REDIRECT": 307,
+  "java/net/HttpURLConnection.HTTP_BAD_REQUEST": 400,
+  "java/net/HttpURLConnection.HTTP_UNAUTHORIZED": 401,
+  "java/net/HttpURLConnection.HTTP_PAYMENT_REQUIRED": 402,
+  "java/net/HttpURLConnection.HTTP_FORBIDDEN": 403,
+  "java/net/HttpURLConnection.HTTP_NOT_FOUND": 404,
+  "java/net/HttpURLConnection.HTTP_METHOD_NOT_ALLOWED": 405,
+  "java/net/HttpURLConnection.HTTP_NOT_ACCEPTABLE": 406,
+  "java/net/HttpURLConnection.HTTP_PROXY_AUTHENTICATION_REQUIRED": 407,
+  "java/net/HttpURLConnection.HTTP_REQUEST_TIMEOUT": 408,
+  "java/net/HttpURLConnection.HTTP_CONFLICT": 409,
+  "java/net/HttpURLConnection.HTTP_GONE": 410,
+  "java/net/HttpURLConnection.HTTP_LENGTH_REQUIRED": 411,
+  "java/net/HttpURLConnection.HTTP_PRECONDITION_FAILED": 412,
+  "java/net/HttpURLConnection.HTTP_ENTITY_TOO_LARGE": 413,
+  "java/net/HttpURLConnection.HTTP_REQ_TOO_LONG": 414,
+  "java/net/HttpURLConnection.HTTP_UNSUPPORTED_TYPE": 415,
+  "java/net/HttpURLConnection.HTTP_INTERNAL_ERROR": 500,
+  "java/net/HttpURLConnection.HTTP_NOT_IMPLEMENTED": 501,
+  "java/net/HttpURLConnection.HTTP_BAD_GATEWAY": 502,
+  "java/net/HttpURLConnection.HTTP_UNAVAILABLE": 503,
+  "java/net/HttpURLConnection.HTTP_GATEWAY_TIMEOUT": 504,
+  "java/net/HttpURLConnection.HTTP_VERSION": 505,
+};
+
 export const BUILTIN_EXCEPTIONS = [
   "java/lang/ArithmeticException",
   "java/lang/NullPointerException",
@@ -795,6 +901,80 @@ export const HOST_IMPORTS: HostImportSpec[] = [
   { name: "tokenizerNextDelims", params: ["i32", "i32"], results: ["i32"] },
   { name: "swriterWriteFullArray", params: ["i32", "i32"], results: [] },
   { name: "swriterGetBuffer", params: ["i32"], results: ["i32"] },
+  // --- networking bridge (sync XHR HTTP + WebSocket-style socket gateway) ---
+  { name: "raiseUnsupported", params: ["i32"], results: [] },
+  { name: "urlOpenStream", params: ["i32"], results: ["i32"] },
+  { name: "urlOpenConnection", params: ["i32"], results: ["i32"] },
+  { name: "urlConnAlloc", params: ["i32", "i32"], results: [] },
+  { name: "urlOpenConnectionProxy", params: ["i32", "i32"], results: ["i32"] },
+  { name: "connConnect", params: ["i32"], results: [] },
+  { name: "connGetInputStream", params: ["i32"], results: ["i32"] },
+  { name: "connGetErrorStream", params: ["i32"], results: ["i32"] },
+  { name: "connGetOutputStream", params: ["i32"], results: ["i32"] },
+  { name: "connGetURL", params: ["i32"], results: ["i32"] },
+  { name: "connGetResponseCode", params: ["i32"], results: ["i32"] },
+  { name: "connGetResponseMessage", params: ["i32"], results: ["i32"] },
+  { name: "connSetRequestMethod", params: ["i32", "i32"], results: [] },
+  { name: "connGetRequestMethod", params: ["i32"], results: ["i32"] },
+  { name: "connSetRequestProperty", params: ["i32", "i32", "i32"], results: [] },
+  { name: "connAddRequestProperty", params: ["i32", "i32", "i32"], results: [] },
+  { name: "connGetRequestProperty", params: ["i32", "i32"], results: ["i32"] },
+  { name: "connSetDoOutput", params: ["i32", "i32"], results: [] },
+  { name: "connGetDoOutput", params: ["i32"], results: ["i32"] },
+  { name: "connSetDoInput", params: ["i32", "i32"], results: [] },
+  { name: "connSetUseCaches", params: ["i32", "i32"], results: [] },
+  { name: "connSetConnectTimeout", params: ["i32", "i32"], results: [] },
+  { name: "connSetReadTimeout", params: ["i32", "i32"], results: [] },
+  { name: "connGetHeaderField", params: ["i32", "i32"], results: ["i32"] },
+  { name: "connGetHeaderFieldKey", params: ["i32", "i32"], results: ["i32"] },
+  { name: "connGetHeaderFieldAt", params: ["i32", "i32"], results: ["i32"] },
+  { name: "connGetHeaderFields", params: ["i32"], results: ["i32"] },
+  { name: "connGetContentType", params: ["i32"], results: ["i32"] },
+  { name: "connGetContentLength", params: ["i32"], results: ["i32"] },
+  { name: "connGetContentLengthLong", params: ["i32"], results: ["i64"] },
+  { name: "connGetContentEncoding", params: ["i32"], results: ["i32"] },
+  { name: "connGetLastModified", params: ["i32"], results: ["i64"] },
+  { name: "connGetDate", params: ["i32"], results: ["i64"] },
+  { name: "connGetExpiration", params: ["i32"], results: ["i64"] },
+  { name: "connDisconnect", params: ["i32"], results: [] },
+  { name: "connUsingProxy", params: ["i32"], results: ["i32"] },
+  { name: "httpGetInstanceFollowRedirects", params: [], results: ["i32"] },
+  { name: "httpSetInstanceFollowRedirects", params: ["i32"], results: [] },
+  { name: "sockInitEmpty", params: ["i32"], results: [] },
+  { name: "sockInitHostPort", params: ["i32", "i32", "i32"], results: [] },
+  { name: "sockInitAddrPort", params: ["i32", "i32", "i32"], results: [] },
+  { name: "sockInitHostPortBind", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "sockInitAddrPortBind", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "sockConnectAddr", params: ["i32", "i32"], results: [] },
+  { name: "sockConnectAddrTimeout", params: ["i32", "i32", "i32"], results: [] },
+  { name: "sockGetInputStream", params: ["i32"], results: ["i32"] },
+  { name: "sockGetOutputStream", params: ["i32"], results: ["i32"] },
+  { name: "sockClose", params: ["i32"], results: [] },
+  { name: "sockIsClosed", params: ["i32"], results: ["i32"] },
+  { name: "sockIsConnected", params: ["i32"], results: ["i32"] },
+  { name: "sockGetInetAddress", params: ["i32"], results: ["i32"] },
+  { name: "sockGetPort", params: ["i32"], results: ["i32"] },
+  { name: "sockGetLocalPort", params: ["i32"], results: ["i32"] },
+  { name: "sockGetRemoteSocketAddress", params: ["i32"], results: ["i32"] },
+  { name: "sockSetTcpNoDelay", params: ["i32", "i32"], results: [] },
+  { name: "sockSetSoTimeout", params: ["i32", "i32"], results: [] },
+  { name: "sockShutdownInput", params: ["i32"], results: [] },
+  { name: "sockShutdownOutput", params: ["i32"], results: [] },
+  { name: "sockToString", params: ["i32"], results: ["i32"] },
+  { name: "inetGetByName", params: ["i32"], results: ["i32"] },
+  { name: "inetGetLocalHost", params: [], results: ["i32"] },
+  { name: "inetGetHostName", params: ["i32"], results: ["i32"] },
+  { name: "inetGetHostAddress", params: ["i32"], results: ["i32"] },
+  { name: "inetToString", params: ["i32"], results: ["i32"] },
+  { name: "inetEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "inetHashCode", params: ["i32"], results: ["i32"] },
+  { name: "isaInitHostPort", params: ["i32", "i32", "i32"], results: [] },
+  { name: "isaInitAddrPort", params: ["i32", "i32", "i32"], results: [] },
+  { name: "isaInitPort", params: ["i32", "i32"], results: [] },
+  { name: "isaGetHostString", params: ["i32"], results: ["i32"] },
+  { name: "isaGetHostName", params: ["i32"], results: ["i32"] },
+  { name: "isaGetPort", params: ["i32"], results: ["i32"] },
+  { name: "isaToString", params: ["i32"], results: ["i32"] },
   // --- java.io.File family (in-memory VFS) ---
   { name: "fileInitPath", params: ["i32", "i32"], results: [] },
   { name: "fileInitParentChild", params: ["i32", "i32", "i32"], results: [] },
@@ -1000,6 +1180,7 @@ function superChain(ctx: TranslatorContext, name: string): string[] {
     else cur = (PSEUDO_SUPER[cur] ?? [])[0] ?? null;
     if (cur === "java/lang/Object") { chain.push(cur); break; }
   }
+  if (chain[chain.length - 1] !== "java/lang/Object") chain.push("java/lang/Object");
   return chain;
 }
 
@@ -1120,6 +1301,21 @@ export function findField(ctx: TranslatorContext, owner: string, name: string, d
   if (!isStatic && (PSEUDO_CLASS_OF[owner] ?? 0) >= 4 && (PSEUDO_CLASS_OF[owner] ?? 0) <= 14) {
     const t = parseFieldDescriptor(descriptor);
     return { layout: getLayout(ctx, owner), field: { offset: 8, type: t, name, descriptor }, declaring: owner };
+  }
+  // best-effort: fields on absent classes get scratch slots in the layout so
+  // conversion can proceed; values are plain zero-initialized memory.
+  if (bestEffortMode && !ctx.classes.has(owner)) {
+    const layout = getLayout(ctx, owner);
+    const map = isStatic ? layout.statics : layout.fields;
+    const t = parseFieldDescriptor(descriptor);
+    const { size, align } = fieldSizeAlign(t);
+    let off: number;
+    if (isStatic) { off = alignUp(layout.staticSize, align); layout.staticSize = off + size; }
+    else { off = alignUp(layout.instanceSize, align); layout.instanceSize = off + size; }
+    const field = { offset: off, type: t, name, descriptor };
+    map.set(`${name}:${descriptor}`, field);
+    warnSink?.push(`best-effort: scratch slot for absent field ${owner}.${name}:${descriptor} at offset ${off}`);
+    return { layout, field, declaring: owner };
   }
   return null;
 }
@@ -1357,6 +1553,7 @@ export type CallPlan =
   | { type: "dispatch"; declaring: string; name: string; descriptor: string }
   | { type: "printlnObject"; stream: "out" | "err"; newline: boolean }
   | { type: "noop" }
+  | { type: "stub"; message: string }
   | { type: "unsupported"; reason: string };
 
 function parseDesc(desc: string) {
@@ -1376,6 +1573,29 @@ function isThrowableFamily(owner: string): boolean {
   if (supers && supers.includes("java/lang/Throwable")) return true;
   const simple = owner.slice(owner.lastIndexOf("/") + 1);
   return simple === "Throwable" || simple.endsWith("Exception") || simple.endsWith("Error");
+}
+
+// ---- best-effort (lenient) conversion state ---------------------------------
+// Set by assessTranslation/translateToWasm from user options; the converter
+// is single-threaded so module-level state is safe. In best-effort mode,
+// unsupported calls become runtime stubs (UnsupportedOperationException with
+// the call-site message) instead of refusing the whole conversion, and
+// fields on absent classes get scratch slots. Every stub is recorded in
+// CoverageResult.stubs — nothing is silently faked.
+let bestEffortMode = false;
+let stubSink: string[] | null = null;
+let stubMsgSink: Set<string> | null = null;
+let warnSink: string[] | null = null;
+export function setBestEffort(on: boolean, stubs: string[] | null, msgs: Set<string> | null, warns: string[] | null): void {
+  bestEffortMode = on; stubSink = stubs; stubMsgSink = msgs; warnSink = warns;
+}
+export function bestEffortActive(): boolean { return bestEffortMode; }
+function unsupportedOrStub(owner: string, name: string, desc: string, reason: string): CallPlan {
+  if (!bestEffortMode) return { type: "unsupported", reason };
+  const message = `${name}${desc} is not supported in the browser runtime (best-effort conversion stub)`;
+  stubSink?.push(`${owner}#${name}${desc}`);
+  stubMsgSink?.add(message);
+  return { type: "stub", message };
 }
 
 /** Whitelisted JDK static/instance calls that map to host imports or inline code. */
@@ -2054,6 +2274,72 @@ export function classifyExternalCall(owner: string, name: string, desc: string, 
     case "java/net/URL#equals(Ljava/lang/Object;)Z": return host("urlEquals");
     case "java/net/URL#hashCode()I": return host("urlHashCode");
     case "java/net/URL#sameFile(Ljava/net/URL;)Z": return host("urlSameFile");
+    case "java/net/URL#openStream()Ljava/io/InputStream;": return host("urlOpenStream");
+    case "java/net/URL#openConnection()Ljava/net/URLConnection;": return host("urlOpenConnection");
+    case "java/net/URL#openConnection(Ljava/net/Proxy;)Ljava/net/URLConnection;": return host("urlOpenConnectionProxy");
+    // --- URLConnection / HttpURLConnection (sync-XHR transport) ---
+    case "java/net/URLConnection#connect()V": return host("connConnect");
+    case "java/net/URLConnection#getInputStream()Ljava/io/InputStream;": return host("connGetInputStream");
+    case "java/net/URLConnection#getErrorStream()Ljava/io/InputStream;": return host("connGetErrorStream");
+    case "java/net/URLConnection#getOutputStream()Ljava/io/OutputStream;": return host("connGetOutputStream");
+    case "java/net/URLConnection#getURL()Ljava/net/URL;": return host("connGetURL");
+    case "java/net/URLConnection#getRequestMethod()Ljava/lang/String;": return host("connGetRequestMethod");
+    case "java/net/URLConnection#getContentType()Ljava/lang/String;": return host("connGetContentType");
+    case "java/net/URLConnection#getContentLength()I": return host("connGetContentLength");
+    case "java/net/URLConnection#getContentLengthLong()J": return host("connGetContentLengthLong");
+    case "java/net/URLConnection#getContentEncoding()Ljava/lang/String;": return host("connGetContentEncoding");
+    case "java/net/URLConnection#getLastModified()J": return host("connGetLastModified");
+    case "java/net/URLConnection#getDate()J": return host("connGetDate");
+    case "java/net/URLConnection#getExpiration()J": return host("connGetExpiration");
+    case "java/net/URLConnection#getHeaderField(Ljava/lang/String;)Ljava/lang/String;": return host("connGetHeaderField");
+    case "java/net/URLConnection#getHeaderFieldKey(I)Ljava/lang/String;": return host("connGetHeaderFieldKey");
+    case "java/net/URLConnection#getHeaderField(I)Ljava/lang/String;": return host("connGetHeaderFieldAt");
+    case "java/net/URLConnection#getHeaderFields()Ljava/util/Map;": return host("connGetHeaderFields");
+    case "java/net/URLConnection#getRequestProperty(Ljava/lang/String;)Ljava/lang/String;": return host("connGetRequestProperty");
+    case "java/net/URLConnection#setRequestProperty(Ljava/lang/String;Ljava/lang/String;)V": return host("connSetRequestProperty");
+    case "java/net/URLConnection#addRequestProperty(Ljava/lang/String;Ljava/lang/String;)V": return host("connAddRequestProperty");
+    case "java/net/URLConnection#setDoOutput(Z)V": return host("connSetDoOutput");
+    case "java/net/URLConnection#getDoOutput()Z": return host("connGetDoOutput");
+    case "java/net/URLConnection#setDoInput(Z)V": return host("connSetDoInput");
+    case "java/net/URLConnection#setUseCaches(Z)V": return host("connSetUseCaches");
+    case "java/net/URLConnection#setConnectTimeout(I)V": return host("connSetConnectTimeout");
+    case "java/net/URLConnection#setReadTimeout(I)V": return host("connSetReadTimeout");
+    case "java/net/URLConnection#disconnect()V": return host("connDisconnect");
+    case "java/net/HttpURLConnection#getResponseCode()I": return host("connGetResponseCode");
+    case "java/net/HttpURLConnection#getResponseMessage()Ljava/lang/String;": return host("connGetResponseMessage");
+    case "java/net/HttpURLConnection#setRequestMethod(Ljava/lang/String;)V": return host("connSetRequestMethod");
+    case "java/net/HttpURLConnection#getRequestMethod()Ljava/lang/String;": return host("connGetRequestMethod");
+    case "java/net/HttpURLConnection#usingProxy()Z": return host("connUsingProxy");
+    case "java/net/HttpURLConnection#getInstanceFollowRedirects()Z": return host("httpGetInstanceFollowRedirects");
+    case "java/net/HttpURLConnection#setInstanceFollowRedirects(Z)V": return host("httpSetInstanceFollowRedirects");
+    // --- Socket / InetAddress (gateway bridge) ---
+    case "java/net/Socket#getInputStream()Ljava/io/InputStream;": return host("sockGetInputStream");
+    case "java/net/Socket#getOutputStream()Ljava/io/OutputStream;": return host("sockGetOutputStream");
+    case "java/net/Socket#close()V": return host("sockClose");
+    case "java/net/Socket#isClosed()Z": return host("sockIsClosed");
+    case "java/net/Socket#isConnected()Z": return host("sockIsConnected");
+    case "java/net/Socket#getInetAddress()Ljava/net/InetAddress;": return host("sockGetInetAddress");
+    case "java/net/Socket#getPort()I": return host("sockGetPort");
+    case "java/net/Socket#getLocalPort()I": return host("sockGetLocalPort");
+    case "java/net/Socket#getRemoteSocketAddress()Ljava/net/SocketAddress;": return host("sockGetRemoteSocketAddress");
+    case "java/net/Socket#connect(Ljava/net/SocketAddress;)V": return host("sockConnectAddr");
+    case "java/net/Socket#connect(Ljava/net/SocketAddress;I)V": return host("sockConnectAddrTimeout");
+    case "java/net/Socket#setTcpNoDelay(Z)V": return host("sockSetTcpNoDelay");
+    case "java/net/Socket#setSoTimeout(I)V": return host("sockSetSoTimeout");
+    case "java/net/Socket#shutdownInput()V": return host("sockShutdownInput");
+    case "java/net/Socket#shutdownOutput()V": return host("sockShutdownOutput");
+    case "java/net/Socket#toString()Ljava/lang/String;": return host("sockToString");
+    case "java/net/InetAddress#getByName(Ljava/lang/String;)Ljava/net/InetAddress;": return host("inetGetByName");
+    case "java/net/InetAddress#getLocalHost()Ljava/net/InetAddress;": return host("inetGetLocalHost");
+    case "java/net/InetAddress#getHostName()Ljava/lang/String;": return host("inetGetHostName");
+    case "java/net/InetAddress#getHostAddress()Ljava/lang/String;": return host("inetGetHostAddress");
+    case "java/net/InetAddress#toString()Ljava/lang/String;": return host("inetToString");
+    case "java/net/InetAddress#equals(Ljava/lang/Object;)Z": return host("inetEquals");
+    case "java/net/InetAddress#hashCode()I": return host("inetHashCode");
+    case "java/net/InetSocketAddress#getHostString()Ljava/lang/String;": return host("isaGetHostString");
+    case "java/net/InetSocketAddress#getHostName()Ljava/lang/String;": return host("isaGetHostName");
+    case "java/net/InetSocketAddress#getPort()I": return host("isaGetPort");
+    case "java/net/InetSocketAddress#toString()Ljava/lang/String;": return host("isaToString");
     // --- java.awt value classes ---
     case "java/awt/Point#move(II)V": return host("pointMove");
     case "java/awt/Point#translate(II)V": return host("pointTranslate");
@@ -2106,16 +2392,13 @@ export function classifyExternalCall(owner: string, name: string, desc: string, 
     // We can't know out vs err from the owner alone; the emitter special-cases
     // PrintStream calls based on the receiver value. Coverage approves here.
     if (name === "println" || name === "print") return inline("printStream");
-    return { type: "unsupported", reason: `PrintStream.${name} is not supported (only print/println overloads are)` };
+    return unsupportedOrStub(owner, name, desc, `PrintStream.${name} is not supported (only print/println overloads are)`);
   }
 
   if (owner.startsWith("java/") || owner.startsWith("javax/") || owner.startsWith("jdk/") || owner.startsWith("sun/")) {
-    if (kind === "invokestatic") {
-      return { type: "unsupported", reason: `JDK API not in the translated subset: ${owner.replace(/\//g, ".")}.${name}${desc}` };
-    }
-    return { type: "unsupported", reason: `JDK API not in the translated subset: ${owner.replace(/\//g, ".")}.${name}${desc}` };
+    return unsupportedOrStub(owner, name, desc, `JDK API not in the translated subset: ${owner.replace(/\//g, ".")}.${name}${desc}`);
   }
-  return { type: "unsupported", reason: `External dependency class not present in package: ${owner.replace(/\//g, ".")}.${name}` };
+  return unsupportedOrStub(owner, name, desc, `External dependency class not present in package: ${owner.replace(/\//g, ".")}.${name}`);
 }
 
 function isJdkClass(name: string) {
@@ -2140,19 +2423,33 @@ export interface CoverageResult {
   warnings: string[];
   usedImports: Set<string>;
   stringConstants: Set<string>;
+  /** Best-effort stubbed calls (owner#name+desc), empty in strict mode. */
+  stubs: string[];
 }
 
 const UNSUPPORTED_OPS = new Set([
   "jsr", "jsr_w", "ret", "multianewarray",
 ]);
 
+export interface AssessOptions {
+  /** Convert anyway: unsupported calls become runtime stubs (see CoverageResult.stubs). */
+  bestEffort?: boolean;
+}
+
 export function assessTranslation(
   ctx: TranslatorContext,
   entryClass: string,
   entryName = "main",
-  entryDesc = "([Ljava/lang/String;)V"
+  entryDesc = "([Ljava/lang/String;)V",
+  opts: AssessOptions = {}
 ): CoverageResult {
   const entry = resolveMethodFrom(ctx, entryClass, entryName, entryDesc);
+  const prevBestEffort = bestEffortMode;
+  const stubList: string[] = [];
+  const stubMsgs = new Set<string>();
+  const lenientWarns: string[] = [];
+  setBestEffort(!!opts.bestEffort, stubList, stubMsgs, lenientWarns);
+  const finish = (r: CoverageResult): CoverageResult => { setBestEffort(prevBestEffort, null, null, null); return r; };
   const reasons: UnsupportedItem[] = [];
   const warnings: string[] = [];
   const reachable = new Map<string, MethodEntry>();
@@ -2169,11 +2466,11 @@ export function assessTranslation(
   };
 
   if (!entry) {
-    return {
+    return finish({
       ok: false, entryKey: "", reachable, reachableClasses, heights,
       reasons: [{ where: entryClass, reason: `Entry point ${entryName}${entryDesc} not found` }],
-      warnings, usedImports, stringConstants,
-    };
+      warnings, usedImports, stringConstants, stubs: [],
+    });
   }
 
   const queue: MethodEntry[] = [entry];
@@ -2246,7 +2543,9 @@ export function assessTranslation(
           reachableClasses.add(target);
           maybeSeedClinit(target);
           if (!ctx.classes.has(target) && !PSEUDO_SIZE[target]) {
-            if (isJdkClass(target)) addReason(where, `Allocation of JDK class ${target.replace(/\//g, ".")} is not supported`);
+            if (bestEffortMode) {
+              warnings.push(`${where}: allocation of ${target.replace(/\//g, ".")} proceeds in best-effort mode; its <init> becomes a labeled stub when unsupported`);
+            } else if (isJdkClass(target)) addReason(where, `Allocation of JDK class ${target.replace(/\//g, ".")} is not supported`);
             else addReason(where, `Allocation of missing external class ${target.replace(/\//g, ".")}`);
           }
           break;
@@ -2263,7 +2562,9 @@ export function assessTranslation(
             break;
           }
           if (!ctx.classes.has(ref.owner) && !PSEUDO_CLASS_OF[ref.owner]) {
-            if (ins.name === "getstatic" && isJdkClass(ref.owner)) {
+            if (bestEffortMode) {
+              warnings.push(`${where}: field ${ref.owner.replace(/\//g, ".")}.${ref.name} is absent in best-effort mode; a scratch slot is used`);
+            } else if (ins.name === "getstatic" && isJdkClass(ref.owner)) {
               addReason(where, `JDK static field ${ref.owner.replace(/\//g, ".")}.${ref.name} is not supported`);
             } else if (!isJdkClass(ref.owner)) {
               addReason(where, `Field of missing external class ${ref.owner.replace(/\//g, ".")}.${ref.name}`);
@@ -2311,6 +2612,7 @@ export function assessTranslation(
             if (plan.type === "host") usedImports.add(plan.importName);
             else if (plan.type === "unsupported") addReason(where, plan.reason);
             else if (plan.type === "inline") { /* no imports */ }
+            else if (plan.type === "stub") { /* best-effort: recorded in stubs via unsupportedOrStub */ }
             else addReason(where, `Static call ${ref.owner}.${ref.name} could not be resolved`);
           } else if (kindName === "invokespecial") {
             if (ref.name === "<init>") {
@@ -2425,14 +2727,18 @@ export function assessTranslation(
     }
   }
   usedImports.add("emptyStringArray");
-  if (warnings.length === 0) { /* noop */ }
-  return {
+  for (const m of stubMsgs) stringConstants.add(m);
+  if (stubList.length > 0) {
+    warnings.push(`best-effort conversion: ${new Set(stubList).size} unsupported call(s) stubbed to throw UnsupportedOperationException at runtime`);
+  }
+  return finish({
     ok: reasons.length === 0,
     entryKey: entry.key,
     reachable, reachableClasses, heights, reasons,
-    warnings: [...new Set(warnings)],
+    warnings: [...new Set([...warnings, ...lenientWarns])],
     usedImports, stringConstants,
-  };
+    stubs: [...new Set(stubList)],
+  });
 }
 
 export function classifyCtor(owner: string, desc: string): CallPlan {
@@ -2440,7 +2746,7 @@ export function classifyCtor(owner: string, desc: string): CallPlan {
     if (desc === "()V" || desc === "(Ljava/lang/Throwable;)V") return { type: "noop" };
     if (desc === "(Ljava/lang/String;)V") return { type: "host", importName: "excInitMsg" };
     if (desc === "(Ljava/lang/String;Ljava/lang/Throwable;)V") return { type: "host", importName: "excInitMsg2" };
-    return { type: "unsupported", reason: `Throwable constructor ${owner.replace(/\//g, ".")}${desc} is not supported` };
+    return unsupportedOrStub(owner, "<init>", desc, `Throwable constructor ${owner.replace(/\//g, ".")}${desc} is not supported`);
   }
   switch (`${owner}#<init>${desc}`) {
     case "java/lang/Object#<init>()V": return { type: "noop" };
@@ -2492,6 +2798,15 @@ export function classifyCtor(owner: string, desc: string): CallPlan {
     case "java/io/PrintWriter#<init>(Ljava/io/Writer;)V": return { type: "host", importName: "pwriterInitWriter" };
     case "java/math/BigInteger#<init>(Ljava/lang/String;)V": return { type: "host", importName: "bigintInitStr" };
     case "java/math/BigInteger#<init>(J)V": return { type: "host", importName: "bigintInitLong" };
+    case "java/net/Socket#<init>()V": return { type: "host", importName: "sockInitEmpty" };
+    case "java/net/Socket#<init>(Ljava/lang/String;I)V": return { type: "host", importName: "sockInitHostPort" };
+    case "java/net/Socket#<init>(Ljava/net/InetAddress;I)V": return { type: "host", importName: "sockInitAddrPort" };
+    case "java/net/Socket#<init>(Ljava/lang/String;ILjava/net/InetAddress;I)V": return { type: "host", importName: "sockInitHostPortBind" };
+    case "java/net/Socket#<init>(Ljava/net/InetAddress;ILjava/net/InetAddress;I)V": return { type: "host", importName: "sockInitAddrPortBind" };
+    case "java/net/InetSocketAddress#<init>(Ljava/lang/String;I)V": return { type: "host", importName: "isaInitHostPort" };
+    case "java/net/InetSocketAddress#<init>(Ljava/net/InetAddress;I)V": return { type: "host", importName: "isaInitAddrPort" };
+    case "java/net/InetSocketAddress#<init>(I)V": return { type: "host", importName: "isaInitPort" };
+    case "java/net/URLConnection#<init>(Ljava/net/URL;)V": return { type: "host", importName: "urlConnAlloc" };
     case "java/io/File#<init>(Ljava/lang/String;)V": return { type: "host", importName: "fileInitPath" };
     case "java/io/File#<init>(Ljava/lang/String;Ljava/lang/String;)V": return { type: "host", importName: "fileInitParentChild" };
     case "java/io/File#<init>(Ljava/io/File;Ljava/lang/String;)V": return { type: "host", importName: "fileInitParentFileChild" };
@@ -2513,8 +2828,8 @@ export function classifyCtor(owner: string, desc: string): CallPlan {
     case "java/awt/Dimension#<init>(II)V": return { type: "host", importName: "dimInitWH" };
     case "java/awt/Dimension#<init>(Ljava/awt/Dimension;)V": return { type: "host", importName: "dimInitDim" };
     default:
-      if (isJdkClass(owner)) return { type: "unsupported", reason: `Constructor ${owner.replace(/\//g, ".")}${desc} is not supported` };
-      return { type: "unsupported", reason: `Constructor of missing external class ${owner.replace(/\//g, "." )}${desc}` };
+      if (isJdkClass(owner)) return unsupportedOrStub(owner, "<init>", desc, `Constructor ${owner.replace(/\//g, ".")}${desc} is not supported`);
+      return unsupportedOrStub(owner, "<init>", desc, `Constructor of missing external class ${owner.replace(/\//g, ".")}${desc}`);
   }
 }
 
@@ -2597,6 +2912,8 @@ export const I32_CONST = OP.i32_const, I64_CONST = OP.i64_const;
 export interface TranslateOptions {
   initialPages?: number;
   maxPages?: number;
+  /** Convert anyway: unsupported calls become runtime stubs. */
+  bestEffort?: boolean;
 }
 
 export interface TranslateResult {
@@ -2725,6 +3042,23 @@ export function translateToWasm(
   entryDesc = "([Ljava/lang/String;)V",
   options: TranslateOptions = {}
 ): TranslateResult {
+  const prevBestEffort = bestEffortMode;
+  setBestEffort(!!options.bestEffort, null, null, null);
+  try {
+    return translateToWasmInner(ctx, coverage, entryClass, entryName, entryDesc, options);
+  } finally {
+    setBestEffort(prevBestEffort, null, null, null);
+  }
+}
+
+function translateToWasmInner(
+  ctx: TranslatorContext,
+  coverage: CoverageResult,
+  entryClass: string,
+  entryName = "main",
+  entryDesc = "([Ljava/lang/String;)V",
+  options: TranslateOptions = {}
+): TranslateResult {
   if (!coverage.ok) throw new Error("Translation blocked by coverage errors: " + coverage.reasons.slice(0, 3).map((r) => `${r.where}: ${r.reason}`).join("; "));
   finalizeClassIds(ctx);
 
@@ -2779,6 +3113,16 @@ export function translateToWasm(
     staticBaseOf.set(cname, staticCursor);
     staticCursor += getLayout(ctx, cname).staticSize;
   }
+  // Absent classes referenced during assessment (best-effort scratch statics
+  // assigned by findField) get bases too, sized by their final layouts.
+  for (const cname of [...ctx.referencedClasses].sort()) {
+    if (staticBaseOf.has(cname)) continue;
+    const lay = getLayout(ctx, cname);
+    if (lay.staticSize > 0) {
+      staticBaseOf.set(cname, staticCursor);
+      staticCursor += lay.staticSize;
+    }
+  }
   const stackBase = alignUp(staticCursor, 4096);
   const heapBase = alignUp(stackBase + 1024 * 1024, 65536);
 
@@ -2821,13 +3165,14 @@ export function translateToWasm(
   const initialPages = options.initialPages ?? Math.max(2, Math.ceil(heapBase / 65536) + 4);
   const maxPages = options.maxPages ?? 1024;
 
+  const pseudoIntStatics = new Map(Object.entries(PSEUDO_INT_STATICS));
   const emitter = new Emitter(ctx, coverage, funcIndexOf, typeIndexOf, stringPtrOf, emptyBufPtr, staticAddrOf);
   const funcBodies: number[][] = [];
   // (function bodies emitted after helpers defined below via emitModule closure)
   const built = buildModule({
     ctx, coverage, emitter, funcIndexOf, tableIndexOf, typeIndexOf, internType, typeList,
     methodEntries, runFuncIdx, totalFuncs, importBase, entryClass, entryName, entryDesc,
-    stringPtrOf, excPtrOf, pseudoStaticPtrOf, emptyBufPtr, staticAddrOf, staticBaseOf, heapBase, stackBase, initialPages, maxPages,
+    stringPtrOf, excPtrOf, pseudoStaticPtrOf, pseudoIntStatics, emptyBufPtr, staticAddrOf, staticBaseOf, heapBase, stackBase, initialPages, maxPages,
     classNamesById,
   });
   funcBodies.push(...built.bodies);
@@ -2870,6 +3215,7 @@ export interface BuildArgs {
   stringPtrOf: Map<string, number>;
   excPtrOf: Map<string, number>;
   pseudoStaticPtrOf: Map<string, number>;
+  pseudoIntStatics: Map<string, number>;
   emptyBufPtr: number;
   staticAddrOf: (o: string, n: string, d: string) => { addr: number; declaring: string } | null;
   staticBaseOf: Map<string, number>;

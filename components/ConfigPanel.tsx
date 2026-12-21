@@ -111,6 +111,22 @@ export function ConfigPanel({ config, onChange }: Props) {
               <input id="cfg-max" className="txt" style={{ width: "100%" }} type="number" min={1} placeholder="auto (translator default)"
                 value={config.maxPages ?? ""} onChange={(e) => setPages("maxPages", e.target.value)} />
             </div>
+            <div>
+              <label className="flabel" htmlFor="cfg-gw">Socket gateway URL (optional)</label>
+              <input id="cfg-gw" className="txt" style={{ width: "100%" }} type="url" placeholder="http://localhost:8787"
+                value={config.socketGateway ?? ""}
+                onChange={(e) => onChange({ ...config, socketGateway: e.target.value.trim() === "" ? undefined : e.target.value.trim() }, [])} />
+              <div className="small faint">Base URL of gateway/socket-gateway.mjs, the long-poll bridge for raw java.net.Socket traffic (browsers have no blocking TCP API). HTTP (URL.openStream / URLConnection) never needs this — it runs over synchronous XHR.</div>
+            </div>
+            <div>
+              <label className="flabel" htmlFor="cfg-best" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input id="cfg-best" type="checkbox"
+                  checked={config.bestEffort === true}
+                  onChange={(e) => onChange({ ...config, bestEffort: e.target.checked }, [])} />
+                Best-effort conversion
+              </label>
+              <div className="small faint">Convert even when a JAR references unsupported APIs (threads, reflection, GUI robots…): those call sites become labeled stubs that throw UnsupportedOperationException at runtime and are listed in coverage. Strict mode (off) refuses partial output.</div>
+            </div>
           </div>
 
           <div className="toolbar" style={{ marginTop: 4, marginBottom: 10 }}>

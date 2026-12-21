@@ -103,7 +103,8 @@ export default function DocsPage() {
         <li>native methods and JNI libraries;</li>
         <li>jsr/ret (pre-1.5 <code>finally</code> subroutines), multianewarray;</li>
         <li><code>invokedynamic</code> other than string concatenation;</li>
-        <li>JDK APIs outside the whitelist (GUI, sockets, NIO, reflection, threads, …) — detected during analysis;</li>
+        <li>JDK APIs outside the whitelist (GUI windows, NIO channels, reflection, real thread execution, …) —
+          detected during analysis: refused in strict mode, or converted to labeled runtime stubs in best-effort mode;</li>
         <li>hash-bucket iteration order: <code>HashMap</code>/<code>HashSet</code> iterate in insertion order here, not JDK bucket order.</li>
       </ul>
 
@@ -220,8 +221,9 @@ export default function DocsPage() {
       <ul>
         <li><strong>Isolation:</strong> translated modules run in a dedicated Web Worker; Stop terminates the worker outright. Strategy C HTML runs in a sandboxed iframe.</li>
         <li><strong>Console:</strong> stdout/stderr stream back over <code>postMessage</code> with an error inspector line for traps and host failures.</li>
-        <li><strong>Virtual filesystem &amp; storage:</strong> the host runtime keeps app files in memory only. There is no persistence bridge to <code>localStorage</code>/<code>IndexedDB</code> and no network access — code that expects either is refused at coverage/analysis time rather than partially emulated.</li>
-        <li><strong>Networking:</strong> sockets and HTTP clients are unsupported (recorded as blockers). The browser&apos;s CORS policy applies to anything the generated page itself chooses to fetch.</li>
+        <li><strong>Virtual filesystem &amp; storage:</strong> the host runtime keeps app files in memory only. There is no persistence bridge to <code>localStorage</code>/<code>IndexedDB</code> — code that expects persistence is refused at coverage/analysis time rather than partially emulated.</li>
+        <li><strong>Networking:</strong> HTTP works in-browser — <code>URL.openStream</code> and <code>URLConnection</code>/<code>HttpURLConnection</code> run over synchronous XHR (the page&apos;s CORS policy applies, exactly as it would to <code>fetch</code>). Raw TCP (<code>java.net.Socket</code>) cannot: browsers expose no blocking TCP, and async WebSocket callbacks can never fire while the single-threaded WASM <code>run()</code> blocks the event loop. Sockets therefore run through the shipped long-poll gateway — start <code>node gateway/socket-gateway.mjs</code> next to your TCP server and set its URL in Config → Networking (or <code>socketGateway</code> in the generated <code>config/runtime.json</code>). With no gateway configured, socket connects fail loudly with a catchable <code>SocketException</code>. Generated projects include the gateway source under <code>gateway/</code>.</li>
+        <li><strong>Best-effort conversion:</strong> strict mode refuses JARs that reference unsupported APIs. Enabling Config → Best-effort converts them anyway: each unsupported call site becomes a labeled stub throwing <code>UnsupportedOperationException</code> at runtime (catchable, and listed in <code>diagnostics/compatibility-report.json</code> under <code>coverage.stubs</code>) so the rest of the application still runs.</li>
         <li><strong>Display:</strong> preview sizes are adjustable, with a fullscreen mode; the downloadable project is a plain static site you can restyle freely.</li>
       </ul>
 

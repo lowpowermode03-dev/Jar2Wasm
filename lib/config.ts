@@ -13,6 +13,14 @@ export interface ConversionConfig {
   initialPages?: number;
   /** WASM memory: maximum pages. Undefined = translator default. */
   maxPages?: number;
+  /** Base URL of the optional TCP socket gateway (gateway/socket-gateway.mjs),
+   *  e.g. "http://localhost:8787". Undefined/empty = raw sockets unavailable;
+   *  HTTP (URL/URLConnection) works without it over synchronous XHR. */
+  socketGateway?: string;
+  /** Best-effort conversion: still convert JARs that reference unsupported
+   *  APIs; those calls become labeled runtime stubs that throw
+   *  UnsupportedOperationException and are recorded in coverage. */
+  bestEffort?: boolean;
 }
 
 export const HARD_CAPS = {
@@ -64,6 +72,22 @@ export function normalizeConfig(input: unknown): { config: ConversionConfig; err
   const mp = clampNum(root.maxPages, 1, HARD_CAPS.maxMaxPages, -1, "maxPages", errors);
   if (ip > 0) cfg.initialPages = ip;
   if (mp > 0) cfg.maxPages = mp;
+  const gw = root.socketGateway;
+  if (gw !== undefined && gw !== null) {
+    if (typeof gw !== "string") {
+      errors.push(`socketGateway: not a string (${String(gw)}) — ignoring.`);
+    } else {
+      const trimmed = gw.trim();
+      if (trimmed !== "") {
+        if (/^https?:\/\//i.test(trimmed)) cfg.socketGateway = trimmed.replace(/\/+$/, "");
+        else errors.push(`socketGateway: must start with http:// or https:// — ignoring "${trimmed}".`);
+      }
+    }
+  }
+  if (root.bestEffort !== undefined && root.bestEffort !== null) {
+    if (typeof root.bestEffort === "boolean") cfg.bestEffort = root.bestEffort;
+    else errors.push(`bestEffort: not a boolean (${String(root.bestEffort)}) — ignoring.`);
+  }
   if (cfg.initialPages !== undefined && cfg.maxPages !== undefined && cfg.maxPages < cfg.initialPages) {
     errors.push(`maxPages (${cfg.maxPages}) < initialPages (${cfg.initialPages}) — maxPages raised to initialPages.`);
     cfg.maxPages = cfg.initialPages;
@@ -72,7 +96,7 @@ export function normalizeConfig(input: unknown): { config: ConversionConfig; err
 }
 
 export function serializeConfig(cfg: ConversionConfig): string {
-  return JSON.stringify({ limits: cfg.limits, initialPages: cfg.initialPages, maxPages: cfg.maxPages }, null, 2);
+  return JSON.stringify({ limits: cfg.limits, initialPages: cfg.initialPages, maxPages: cfg.maxPages, socketGateway: cfg.socketGateway, bestEffort: cfg.bestEffort }, null, 2);
 }
 
 export function parseConfig(json: string): { config: ConversionConfig; errors: string[] } {

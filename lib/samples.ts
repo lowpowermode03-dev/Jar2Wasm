@@ -30,6 +30,9 @@ export const SAMPLE_GROUPS: SampleGroup[] = [
       { name: "collections.jar", title: "Full collections tour", desc: "ArrayList/HashMap/TreeSet/Strings/IO/Random/BigInteger parity demo.", expect: "B" },
       { name: "nested.jar", title: "Nested archives", desc: "JAR-in-JAR-in-JAR; outer layer runs, inner layers inspected.", expect: "B" },
       { name: "java15.jar", title: "Java 5 bytecode (major 49)", desc: "File/RandomAccessFile VFS, URL parsing, Point/Dimension values, synchronized blocks.", expect: "B" },
+      { name: "netdemo.jar", title: "Networking values", desc: "URL components, InetAddress/InetSocketAddress, URLConnection configuration state (no live I/O).", expect: "B" },
+      { name: "httpdemo.jar", title: "Live HTTP bridge", desc: "URL.openConnection over synchronous XHR: POST-less GET, headers, error stream on HTTP >= 400. Needs a reachable HTTP server at runtime.", expect: "B" },
+      { name: "sockdemo.jar", title: "Raw TCP via socket gateway", desc: "java.net.Socket through gateway/socket-gateway.mjs (Config → Networking). Without a gateway it fails loudly with a catchable SocketException.", expect: "B" },
     ],
   },
   {
@@ -54,6 +57,7 @@ export const SAMPLE_GROUPS: SampleGroup[] = [
     samples: [
       { name: "native.jar", title: "Native methods + JNI lib", desc: "Unsupported by design: coverage refuses, strategy D explains.", expect: "D" },
       { name: "apis.jar", title: "Unsupported JDK APIs", desc: "java.util.Date, regex, ObjectOutputStream — blockers reported precisely.", expect: "D" },
+      { name: "besteffort.jar", title: "Best-effort conversion demo", desc: "Strict mode refuses (Robot, Files); enable Config → Best-effort to convert with labeled runtime stubs instead.", expect: "D" },
       { name: "invalid.jar", title: "Corrupt archive", desc: "Not a ZIP at all: rejected by the security scan before extraction.", expect: "rejected" },
     ],
   },

@@ -1320,3 +1320,218 @@ public class Main {
   });
   write("java15.jar", jar({ "Java15Demo.class": cls }, "Java15Demo"));
 }
+
+// ---- 18. netdemo.jar (networking values that need no I/O; major 49) -----------
+// URL components, InetAddress/InetSocketAddress values, and URLConnection
+// configuration state. No connect() happens, so output is deterministic in
+// every host. (Live HTTP/socket behavior is covered by httpdemo/sockdemo
+// fixtures driven against fake transports in tests/networking.test.ts.)
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const aload = (i) => { a.op(0x2a + i); };
+  const astore = (i) => { a.op(0x4b + i); };
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const invokeV = (own, n, d) => o.invokeVirtual(own, n, d);
+  const printStr = (s) => { o.getstaticOut(); o.ldcString(s); o.printlnString(); };
+  const printCall = (slot, own, n, d, isInt) => {
+    o.getstaticOut(); aload(slot); invokeV(own, n, d);
+    if (isInt) o.printlnInt(); else if (d === "()Z") o.invokeVirtual("java/io/PrintStream", "println", "(Z)V"); else o.printlnString();
+  };
+  // URL u = new URL("https://example.com:8443/a/b?x=1#frag") [slot1]
+  o.newObj("java/net/URL"); a.op(0x59); o.ldcString("https://example.com:8443/a/b?x=1#frag");
+  invokeS("java/net/URL", "<init>", "(Ljava/lang/String;)V"); astore(1);
+  printCall(1, "java/net/URL", "getProtocol", "()Ljava/lang/String;");
+  printCall(1, "java/net/URL", "getHost", "()Ljava/lang/String;");
+  printCall(1, "java/net/URL", "getPort", "()I", true);
+  printCall(1, "java/net/URL", "getPath", "()Ljava/lang/String;");
+  printCall(1, "java/net/URL", "getQuery", "()Ljava/lang/String;");
+  printCall(1, "java/net/URL", "getRef", "()Ljava/lang/String;");
+  // InetAddress a = InetAddress.getByName("localhost") [slot1]
+  o.ldcString("localhost");
+  o.invokeStatic("java/net/InetAddress", "getByName", "(Ljava/lang/String;)Ljava/net/InetAddress;");
+  astore(1);
+  printCall(1, "java/net/InetAddress", "getHostName", "()Ljava/lang/String;");
+  printCall(1, "java/net/InetAddress", "getHostAddress", "()Ljava/lang/String;");
+  printCall(1, "java/net/InetAddress", "toString", "()Ljava/lang/String;");
+  // InetAddress b = InetAddress.getByName("93.184.216.34") [slot1]
+  o.ldcString("93.184.216.34");
+  o.invokeStatic("java/net/InetAddress", "getByName", "(Ljava/lang/String;)Ljava/net/InetAddress;");
+  astore(1);
+  printCall(1, "java/net/InetAddress", "getHostName", "()Ljava/lang/String;");
+  printCall(1, "java/net/InetAddress", "getHostAddress", "()Ljava/lang/String;");
+  printCall(1, "java/net/InetAddress", "toString", "()Ljava/lang/String;");
+  // InetSocketAddress isa = new InetSocketAddress("example.com", 8080) [slot1]
+  o.newObj("java/net/InetSocketAddress"); a.op(0x59); o.ldcString("example.com");
+  a.op(0x11, 0x1f, 0x90); // sipush 8080
+  invokeS("java/net/InetSocketAddress", "<init>", "(Ljava/lang/String;I)V"); astore(1);
+  printCall(1, "java/net/InetSocketAddress", "getHostString", "()Ljava/lang/String;");
+  printCall(1, "java/net/InetSocketAddress", "getPort", "()I", true);
+  printCall(1, "java/net/InetSocketAddress", "toString", "()Ljava/lang/String;");
+  // URLConnection c = new URL("http://127.0.0.1:9/x").openConnection() [slot2]
+  o.newObj("java/net/URL"); a.op(0x59); o.ldcString("http://127.0.0.1:9/x");
+  invokeS("java/net/URL", "<init>", "(Ljava/lang/String;)V");
+  invokeV("java/net/URL", "openConnection", "()Ljava/net/URLConnection;");
+  astore(2);
+  printCall(2, "java/net/URLConnection", "getRequestMethod", "()Ljava/lang/String;");
+  printCall(2, "java/net/URLConnection", "getDoOutput", "()Z");
+  aload(2); a.op(0x04); invokeV("java/net/URLConnection", "setDoOutput", "(Z)V");
+  printCall(2, "java/net/URLConnection", "getDoOutput", "()Z");
+  o.getstaticOut(); aload(2); invokeV("java/net/URLConnection", "getURL", "()Ljava/net/URL;");
+  invokeV("java/net/URL", "getProtocol", "()Ljava/lang/String;"); o.printlnString();
+  // HttpURLConnection statics
+  o.getstaticOut();
+  o.invokeStatic("java/net/HttpURLConnection", "getInstanceFollowRedirects", "()Z");
+  o.invokeVirtual("java/io/PrintStream", "println", "(Z)V");
+  o.getstaticOut();
+  a.op(0xb2, ...U2(cp.fieldref("java/net/HttpURLConnection", "HTTP_OK", "I")));
+  o.printlnInt();
+  printStr("done");
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 4, maxLocals: 4 };
+  const cls = buildClass({ cp, name: "NetDemo", major: 49, methods: [main, defaultCtor(cp, "NetDemo")] });
+  write("netdemo.jar", jar({ "NetDemo.class": cls }, "NetDemo"));
+}
+
+// ---- 19. httpdemo.jar (live HTTP over the sync-XHR bridge; major 49) ----------
+// URL.openConnection -> setRequestProperty -> getInputStream/read ->
+// getHeaderField/getContentLength. The transport is the host's synchronous
+// XHR; tests drive it with a fake XMLHttpRequest serving canned responses.
+// On HTTP >= 400 getInputStream raises FileNotFoundException (caught here).
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const aload = (i) => { a.op(0x2a + i); };
+  const astore = (i) => { a.op(0x4b + i); };
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const invokeV = (own, n, d) => o.invokeVirtual(own, n, d);
+  const exTable = [];
+  const t0 = a.at();
+  // URL u = new URL("http://127.0.0.1:8123/greet") [slot1]
+  o.newObj("java/net/URL"); a.op(0x59); o.ldcString("http://127.0.0.1:8123/greet");
+  invokeS("java/net/URL", "<init>", "(Ljava/lang/String;)V"); astore(1);
+  // URLConnection c = u.openConnection() [slot2]
+  aload(1); invokeV("java/net/URL", "openConnection", "()Ljava/net/URLConnection;"); astore(2);
+  // c.setRequestProperty("X-Test", "yes")
+  aload(2); o.ldcString("X-Test"); o.ldcString("yes");
+  invokeV("java/net/URLConnection", "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V");
+  // InputStream in = c.getInputStream() [slot3]
+  aload(2); invokeV("java/net/URLConnection", "getInputStream", "()Ljava/io/InputStream;"); astore(3);
+  // println(in.read()) x3
+  for (let i = 0; i < 3; i++) {
+    o.getstaticOut(); aload(3); invokeV("java/io/InputStream", "read", "()I"); o.printlnInt();
+  }
+  // println(c.getHeaderField("X-Reply")); println(c.getContentLength());
+  o.getstaticOut(); aload(2); o.ldcString("X-Reply");
+  invokeV("java/net/URLConnection", "getHeaderField", "(Ljava/lang/String;)Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); aload(2); invokeV("java/net/URLConnection", "getContentLength", "()I"); o.printlnInt();
+  a.branch(0xa7, "httpAfter");
+  const h1 = a.at();
+  astore(3); // e
+  o.getstaticOut(); o.ldcString("ERR"); o.printlnString();
+  o.getstaticOut(); aload(3);
+  invokeV("java/lang/Throwable", "getMessage", "()Ljava/lang/String;"); o.printlnString();
+  a.label("httpAfter");
+  exTable.push({ start: t0, end: h1, handler: h1, catchType: cp.clazz("java/lang/Exception") });
+  o.getstaticOut(); o.ldcString("done"); o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), exceptions: exTable, maxStack: 4, maxLocals: 4 };
+  const cls = buildClass({ cp, name: "HttpDemo", major: 49, methods: [main, defaultCtor(cp, "HttpDemo")] });
+  write("httpdemo.jar", jar({ "HttpDemo.class": cls }, "HttpDemo"));
+}
+
+// ---- 20. sockdemo.jar (raw TCP via the socket gateway; major 49) --------------
+// new Socket(host, port) -> setSoTimeout -> getOutputStream/write('!') ->
+// getInputStream/read x2 (the gateway's peer answers "pong") -> getPort ->
+// isClosed/close/isClosed. With no gateway configured the constructor raises
+// SocketException("no socket gateway configured..."), caught and printed.
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const aload = (i) => { a.op(0x2a + i); };
+  const astore = (i) => { a.op(0x4b + i); };
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const invokeV = (own, n, d) => o.invokeVirtual(own, n, d);
+  const printBoolCall = (slot, own, n, d) => {
+    o.getstaticOut(); aload(slot); invokeV(own, n, d);
+    o.invokeVirtual("java/io/PrintStream", "println", "(Z)V");
+  };
+  const exTable = [];
+  const t0 = a.at();
+  // Socket s = new Socket("127.0.0.1", 9123) [slot1]
+  o.newObj("java/net/Socket"); a.op(0x59); o.ldcString("127.0.0.1"); a.op(0x11, 0x23, 0xa3); // sipush 9123
+  invokeS("java/net/Socket", "<init>", "(Ljava/lang/String;I)V"); astore(1);
+  // s.setSoTimeout(3000)
+  aload(1); a.op(0x11, 0x0b, 0xb8); invokeV("java/net/Socket", "setSoTimeout", "(I)V");
+  // OutputStream out = s.getOutputStream() [slot2]; out.write(33) // '!'
+  aload(1); invokeV("java/net/Socket", "getOutputStream", "()Ljava/io/OutputStream;"); astore(2);
+  aload(2); a.op(0x10, 33); invokeV("java/io/OutputStream", "write", "(I)V");
+  // InputStream in = s.getInputStream() [slot3]
+  aload(1); invokeV("java/net/Socket", "getInputStream", "()Ljava/io/InputStream;"); astore(3);
+  o.getstaticOut(); aload(3); invokeV("java/io/InputStream", "read", "()I"); o.printlnInt();
+  o.getstaticOut(); aload(3); invokeV("java/io/InputStream", "read", "()I"); o.printlnInt();
+  // println(s.getPort()); println(s.isClosed()); s.close(); println(s.isClosed());
+  o.getstaticOut(); aload(1); invokeV("java/net/Socket", "getPort", "()I"); o.printlnInt();
+  printBoolCall(1, "java/net/Socket", "isClosed", "()Z");
+  aload(1); invokeV("java/net/Socket", "close", "()V");
+  printBoolCall(1, "java/net/Socket", "isClosed", "()Z");
+  a.branch(0xa7, "sockAfter");
+  const h1 = a.at();
+  astore(3); // e
+  o.getstaticOut(); o.ldcString("ERR"); o.printlnString();
+  o.getstaticOut(); aload(3);
+  invokeV("java/lang/Throwable", "getMessage", "()Ljava/lang/String;"); o.printlnString();
+  a.label("sockAfter");
+  exTable.push({ start: t0, end: h1, handler: h1, catchType: cp.clazz("java/lang/Exception") });
+  o.getstaticOut(); o.ldcString("done"); o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), exceptions: exTable, maxStack: 4, maxLocals: 4 };
+  const cls = buildClass({ cp, name: "SockDemo", major: 49, methods: [main, defaultCtor(cp, "SockDemo")] });
+  write("sockdemo.jar", jar({ "SockDemo.class": cls }, "SockDemo"));
+}
+
+// ---- 21. besteffort.jar (unsupported calls become labeled stubs; major 49) ----
+// Strict coverage refuses this class (java.awt.Robot ctor and
+// java.nio.file.Files.readAllBytes are not implemented). Best-effort mode
+// converts anyway: each unsupported callsite throws
+// UnsupportedOperationException with a labeled message, caught here.
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const aload = (i) => { a.op(0x2a + i); };
+  const astore = (i) => { a.op(0x4b + i); };
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const exTable = [];
+  // try { new java.awt.Robot(); } catch (UnsupportedOperationException e) { println("caught-stub"); println(e.getMessage()); }
+  const t1 = a.at();
+  o.newObj("java/awt/Robot"); a.op(0x59);
+  invokeS("java/awt/Robot", "<init>", "()V");
+  a.op(0x57); // pop the (never actually constructed) reference
+  a.branch(0xa7, "beAfter1");
+  const h1 = a.at();
+  astore(1);
+  o.getstaticOut(); o.ldcString("caught-stub"); o.printlnString();
+  o.getstaticOut(); aload(1);
+  o.invokeVirtual("java/lang/Throwable", "getMessage", "()Ljava/lang/String;"); o.printlnString();
+  a.label("beAfter1");
+  exTable.push({ start: t1, end: h1, handler: h1, catchType: cp.clazz("java/lang/UnsupportedOperationException") });
+  // try { Files.readAllBytes(null); } catch (UnsupportedOperationException e) { println("caught-stub-2"); println(e.getMessage()); }
+  const t2 = a.at();
+  a.op(0x01); // aconst_null (Path)
+  o.invokeStatic("java/nio/file/Files", "readAllBytes", "(Ljava/nio/file/Path;)[B");
+  a.op(0x57); // pop result
+  a.branch(0xa7, "beAfter2");
+  const h2 = a.at();
+  astore(1);
+  o.getstaticOut(); o.ldcString("caught-stub-2"); o.printlnString();
+  o.getstaticOut(); aload(1);
+  o.invokeVirtual("java/lang/Throwable", "getMessage", "()Ljava/lang/String;"); o.printlnString();
+  a.label("beAfter2");
+  exTable.push({ start: t2, end: h2, handler: h2, catchType: cp.clazz("java/lang/UnsupportedOperationException") });
+  o.getstaticOut(); o.ldcString("after-stub"); o.printlnString();
+  o.getstaticOut(); o.ldcString("done"); o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), exceptions: exTable, maxStack: 3, maxLocals: 3 };
+  const cls = buildClass({ cp, name: "BestEffortDemo", major: 49, methods: [main, defaultCtor(cp, "BestEffortDemo")] });
+  write("besteffort.jar", jar({ "BestEffortDemo.class": cls }, "BestEffortDemo"));
+}

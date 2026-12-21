@@ -17,6 +17,9 @@ interface WorkerPreviewProps {
   title?: string;
   /** Start the module as soon as the worker glue is ready. */
   autoRun?: boolean;
+  /** Base URL of the TCP socket gateway (see Config → Networking). HTTP
+   *  does not need it; raw java.net.Socket connections go through it. */
+  socketGateway?: string;
 }
 
 interface HtmlPreviewProps {
@@ -49,12 +52,12 @@ export function PreviewPanel(props: Props) {
         )}
         <button type="button" className="btn btn-sm" onClick={goFullscreen}>Fullscreen</button>
       </div>
-      {props.mode === "worker" ? <WorkerBody wasmBytes={props.wasmBytes} classNames={props.classNames} autoRun={props.autoRun} /> : <HtmlBody htmlDoc={props.htmlDoc} />}
+      {props.mode === "worker" ? <WorkerBody wasmBytes={props.wasmBytes} classNames={props.classNames} autoRun={props.autoRun} socketGateway={props.socketGateway} /> : <HtmlBody htmlDoc={props.htmlDoc} />}
     </div>
   );
 }
 
-function WorkerBody({ wasmBytes, classNames, autoRun }: { wasmBytes: Uint8Array; classNames?: string[]; autoRun?: boolean }) {
+function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway }: { wasmBytes: Uint8Array; classNames?: string[]; autoRun?: boolean; socketGateway?: string }) {
   const workerRef = useRef<Worker | null>(null);
   const consoleRef = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<ConsoleLine[]>([]);
@@ -127,7 +130,7 @@ function WorkerBody({ wasmBytes, classNames, autoRun }: { wasmBytes: Uint8Array;
       setStatus("error");
       setLines((prev) => [...prev, { text: `[worker error] ${e.message}`, isErr: true }]);
     };
-    worker.postMessage({ type: "run", wasm: wasmRef.current, classNames: classNamesRef.current ?? [] });
+    worker.postMessage({ type: "run", wasm: wasmRef.current, classNames: classNamesRef.current ?? [], socketGateway: socketGateway ?? "" });
   };
 
   return (
@@ -169,6 +172,7 @@ function WorkerBody({ wasmBytes, classNames, autoRun }: { wasmBytes: Uint8Array;
         {status === "done" && <span className="badge badge-ok">finished{durationMs !== null ? ` in ${durationMs} ms` : ""}</span>}
         {status === "error" && <span className="badge badge-err">trapped / failed</span>}
         <span className="small faint">Output streams from the real WASM module; stop terminates the worker.</span>
+        <span className="small faint">{socketGateway ? `socket gateway: ${socketGateway}` : "no socket gateway configured (HTTP still works; raw TCP will fail loudly)"}</span>
       </div>
       <div className="console-box" ref={consoleRef}>
         {lines.length === 0 ? (

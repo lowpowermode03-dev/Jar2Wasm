@@ -96,8 +96,15 @@ string concatenation, Math helpers, collections, in-memory IO, Random,
 BigInteger — see the strategy B notes above). `java.io.File`, file streams,
 `RandomAccessFile`, `java.net.URL` value semantics and the AWT `Point`/
 `Dimension` value classes are implemented over an in-memory virtual file
-system and pure parsing/equality. Native methods, threads, GUI, sockets and
-URL network I/O, NIO and reflection are reported as blockers (strategy D),
-not emulated, and HashMap/HashSet iteration follows
-insertion order rather than JDK bucket order. See the in-app Documentation
-page for the full list.
+system and pure parsing/equality. Networking is bridged rather than
+refused: HTTP (`URL.openStream`, `URLConnection`/`HttpURLConnection`) runs
+over synchronous XHR, and raw `java.net.Socket` traffic runs through the
+shipped long-poll gateway (`node gateway/socket-gateway.mjs`) because
+browsers have no blocking TCP API and async WebSocket callbacks cannot fire
+while the single-threaded WASM `run()` blocks the event loop. Native methods,
+real thread execution, GUI windows and reflection remain strict-mode
+blockers (strategy D) — unless best-effort conversion is enabled
+(Config → Best-effort), in which case unsupported calls convert to labeled
+runtime stubs throwing `UnsupportedOperationException`. HashMap/HashSet
+iteration follows insertion order rather than JDK bucket order. See the
+in-app Documentation page for the full list.
