@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PREVIEW_WORKER_GLUE, RUNTIME_JS_SOURCE } from "@/lib/runtimeTemplate";
+import { isHostedSocketGateway } from "@/lib/gateway";
 
 export type PreviewMode = "worker" | "html";
 
@@ -174,7 +175,7 @@ function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway, socketGatew
         {status === "done" && <span className="badge badge-ok">finished{durationMs !== null ? ` in ${durationMs} ms` : ""}</span>}
         {status === "error" && <span className="badge badge-err">trapped / failed</span>}
         <span className="small faint">Output streams from the real WASM module; stop terminates the worker.</span>
-        <span className="small faint">{socketGateway ? `socket gateway: ${socketGateway}` : "no socket gateway configured (HTTP still works; raw TCP will fail loudly)"}</span>
+        <span className="small faint">{socketGateway ? (isHostedSocketGateway(socketGateway) ? "socket gateway: hosted default (on for everyone)" : `socket gateway: ${socketGateway}`) : "socket gateway: off (HTTP still works; raw TCP will fail loudly)"}</span>
       </div>
       <div className="console-box" ref={consoleRef}>
         {lines.length === 0 ? (

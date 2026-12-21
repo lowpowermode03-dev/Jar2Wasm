@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/history", label: "Conversion History" },
   { href: "/compare", label: "Compare" },
   { href: "/features", label: "Features" },
+  { href: "/updates", label: "Updates" },
   { href: "/docs", label: "Documentation" },
   { href: "/about", label: "About" },
 ];

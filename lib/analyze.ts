@@ -172,7 +172,7 @@ const API_PATTERNS: ApiPattern[] = [
     category: "Networking (sockets)",
     severity: "warning",
     testClass: (n) => n === "java/net/Socket",
-    recommendation: "Supported via the socket gateway (Config \u2192 Networking; local gateway/socket-gateway.mjs or the free gateway/vercel + gateway/supabase deployments send the token in Config \u2192 Socket gateway token). Browsers have no blocking TCP and async WebSocket callbacks cannot fire while run() blocks, so the gateway holds the real TCP connection and the page polls it synchronously. Loopback targets (127.0.0.1) need the local gateway; without a configured gateway, connect fails with a catchable SocketException.",
+    recommendation: "Supported via the socket gateway — the free hosted gateway is on by default for everyone (zero setup; Config \u2192 Networking can switch to your own/local gateway or off). Browsers have no blocking TCP and async WebSocket callbacks cannot fire while run() blocks, so the gateway holds the real TCP connection and the page polls it synchronously. Loopback targets (127.0.0.1) need the local gateway (node gateway/socket-gateway.mjs) because a hosted gateway cannot reach your machine; with the gateway switched off, connect fails with a catchable SocketException.",
   },
   {
     category: "Networking (server/UDP sockets)",

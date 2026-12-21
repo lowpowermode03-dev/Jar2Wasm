@@ -612,3 +612,29 @@ table.tbl tbody tr:hover td { background: var(--panel); }
   text-decoration: none;
 }
 .skip-link:focus { left: 0; }
+
+/* ---------- update log timeline ---------- */
+
+.update-timeline { display: flex; flex-direction: column; gap: 18px; margin-top: 8px; }
+.update-card {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 18px 20px;
+  scroll-margin-top: 84px;
+}
+.update-card.latest { border-left-color: var(--ok); box-shadow: var(--shadow); }
+.update-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.update-version { font-family: var(--font-mono); font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+.update-date { font-family: var(--font-mono); font-size: 12px; color: var(--text-faint); }
+.update-title { font-size: 16px; font-weight: 750; margin: 2px 0 0; }
+.update-codename { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
+.update-card p { margin: 8px 0; max-width: 860px; }
+.update-card ul { margin: 6px 0 10px; padding-left: 20px; max-width: 880px; }
+.update-card li { margin-bottom: 5px; font-size: 13.5px; color: var(--text-dim); }
+.update-card li strong { color: var(--text); }
+.update-sub { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); margin: 12px 0 2px; }
+.update-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.update-anchor { color: var(--text-faint); text-decoration: none; font-family: var(--font-mono); font-size: 12px; }
+.update-anchor:hover { color: var(--accent); }

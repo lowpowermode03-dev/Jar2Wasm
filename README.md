@@ -45,6 +45,15 @@ logs. Generated projects are kept in the browser's Projects page
 (IndexedDB); conversion attempts are recorded in Conversion History
 (localStorage).
 
+## Update log
+
+Release-by-release history lives in **[CHANGELOG.md](CHANGELOG.md)** and on the
+in-app **`/updates`** page (generated from `lib/updates.ts`) — 11 releases from
+the first engine (1.0.0) through the networking bridge, best-effort mode, the
+free hosted gateways, and 1.1.0's zero-setup hosted-gateway default. Historical
+"honest limits" are preserved per release so you can see limitations arrive and
+get retired.
+
 ## Security model
 
 - Archives are validated **before** extraction: ZIP-Slip traversal, absolute
@@ -69,6 +78,8 @@ logs. Generated projects are kept in the browser's Projects page
 | `lib/output.ts` | Output project generation (strategies B/C/D) + deterministic ZIP |
 | `lib/pipeline.ts` | 12-stage conversion orchestration + strategy recommendation |
 | `lib/store.ts` | Browser persistence (history, projects) |
+| `lib/gateway.ts` | Hosted socket-gateway defaults (URL + shared token) — the zero-setup default for everyone |
+| `lib/updates.ts` | Update-log registry rendered at `/updates` and mirrored in `CHANGELOG.md` |
 | `app/` | Next.js UI: Converter, Projects, Conversion History, Documentation, About |
 
 ## Develop
@@ -99,10 +110,14 @@ BigInteger — see the strategy B notes above). `java.io.File`, file streams,
 system and pure parsing/equality. Networking is bridged rather than
 refused: HTTP (`URL.openStream`, `URLConnection`/`HttpURLConnection`) runs
 over synchronous XHR, and raw `java.net.Socket` traffic runs through the
-shipped long-poll gateway (`node gateway/socket-gateway.mjs` locally, or
-the free Vercel serverless deployment in `gateway/vercel/`) because
-browsers have no blocking TCP API and async WebSocket callbacks cannot fire
-while the single-threaded WASM `run()` blocks the event loop. Native methods,
+shipped long-poll gateway because browsers have no blocking TCP API and
+async WebSocket callbacks cannot fire while the single-threaded WASM
+`run()` blocks the event loop. The free hosted Supabase Edge gateway
+(`gateway/supabase/`) is the **default for everyone** — previews and
+downloaded projects carry it automatically with zero setup
+(`lib/gateway.ts`); Config → Networking switches to your own/local gateway
+(`node gateway/socket-gateway.mjs`, required for `127.0.0.1` targets, or
+the free Vercel deployment in `gateway/vercel/`) or turns it off. Native methods,
 real thread execution, GUI windows and reflection remain strict-mode
 blockers (strategy D) — unless best-effort conversion is enabled
 (Config → Best-effort), in which case unsupported calls convert to labeled

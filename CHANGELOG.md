@@ -1,0 +1,264 @@
+# Jar2Wasm — Update Log / Changelog
+
+Every shipped release, newest first. This file mirrors the `lib/updates.ts` registry
+that renders the in-app page at `/updates` (a test keeps the two in sync). Historical
+“Honest limits” describe what was true **at that release** — limitations are retired
+in later entries, never edited away.
+
+- 11 releases · 58 highlights · 9 called-out fixes · 2026-12-20 → 2026-12-21
+
+## Contents
+
+- [1.1.0 — Gateway for everyone + the big update log](#110)
+- [1.0.9 — Analyzer refresh + entry-point fallback](#109)
+- [1.0.8 — Free hosted gateway on Supabase Edge](#108)
+- [1.0.7 — Free Vercel gateway + gateway token auth](#107)
+- [1.0.6 — Networking bridge + best-effort conversion](#106)
+- [1.0.5 — Java 5 acceptance wave](#105)
+- [1.0.4 — Wave 3: workspace, reproducibility, offline](#104)
+- [1.0.3 — Blueprint/datasheet theme rewrite](#103)
+- [1.0.2 — The 95-feature overhaul](#102)
+- [1.0.1 — TeaVM-level classlib + exception model](#101)
+- [1.0.0 — Jar2Wasm is born](#100)
+
+## [1.1.0] 2026-12-21 — Gateway for everyone + the big update log (“Zero-setup sockets”) · Minor
+
+The free hosted socket gateway is now the built-in default for every user, every preview, and every downloaded project — raw TCP (the WebSocket-equivalent transport) works with zero setup, including in generated projects that have never seen a Config panel. This page — a huge, release-by-release update log — ships with it, plus a matching CHANGELOG.md.
+
+### Highlights
+
+- Hosted gateway by default: lib/gateway.ts is the single source of truth (URL + shared token + helpers); defaultConfig(), normalizeConfig(), and the conversion pipeline all resolve to the free hosted Supabase Edge gateway (gateway/supabase/) when no custom gateway is configured — so previews, downloaded projects (config/runtime.json), and programmatic pipeline runs all carry it automatically.
+- Config → Networking is now a clear three-way Gateway mode selector: 'Hosted gateway — default for everyone (zero setup)', 'My own gateway' (local node gateway/socket-gateway.mjs or your own Vercel/Supabase deployment, with its own token), or 'Off' (raw sockets fail loudly; HTTP unaffected). Old saved configs migrate automatically; custom gateways are preserved.
+- Explicit opt-out that survives export/import: socketGatewayEnabled=false is a first-class config field, serialized and restored, so 'Off' can never be silently resurrected by the new default.
+- Analyzer and API database now say what is true: java.net.Socket findings read 'supported via the socket gateway — on by default', the pipeline log names the resolved gateway per conversion, and the preview header shows 'hosted default (on for everyone)'.
+- The update log itself: /updates renders this registry as a timeline (releases, highlights, fixes, honest limits, stats), linked from the top nav, mirrored in CHANGELOG.md, and guarded by tests so the page, the file, and the shipped version cannot drift apart.
+- Features registry refreshed: the hosted-default gateway is its own shipped feature, the stale 'networking APIs planned' entry is replaced by the still-true ServerSocket/UDP gap, and the test-suite blurb no longer cites a stale count.
+- Service-worker cache bumped (jar2wasm-v2) and /updates precached, so returning visitors get the new build instead of a stale shell.
+- Version bumped to 1.1.0 everywhere it is stamped (footer, diagnostics, artifacts).
+
+### Fixes
+
+- Configs saved by older versions with no gateway field (or an invalid gateway/token) now fall back to the hosted gateway with a reported adjustment instead of silently losing raw-socket support.
+- The no-gateway SocketException message in both hosts (TypeScript + generated runtime, kept in parity) now explains the hosted default and the Config → Networking switch instead of only telling you to hand-set a global.
+
+### Honest limits at this release
+
+- The hosted token necessarily ships in client-side code — 'for everyone' means shared. It stops casual unauthenticated abuse; it is not a private secret. lib/gateway.ts documents this, and rotation is a two-place change (Supabase secret + lib/gateway.ts).
+- The hosted gateway cannot reach 127.0.0.1 targets on your machine — loopback servers still need the local gateway ('My own gateway'). Hosted (serverless) sessions are best-effort: isolate rotation can drop a session (clean EOF, never a hang) and /recv caps at 25 s per poll.
+- ServerSocket and UDP remain unbridged by every gateway variant: browsers cannot listen on ports.
+
+Tags: `gateway` `hosted-by-default` `config` `changelog` `updates-page` `ux`
+
+## [1.0.9] 2026-12-21 — Analyzer refresh + entry-point fallback (“The report catches up with reality”) · Patch
+
+A 181-class Java 5 JAR was reported with networking blockers and 'ENTRY POINT none detected' even though the networking bridge had already shipped. Root cause: the analyzer's patterns and the API database still described java.net as unavailable. This release makes the report match the runtime.
+
+### Highlights
+
+- Networking findings split three ways: an HTTP warning (supported over synchronous XHR, CORS-limited), a client-Socket warning (supported via the gateway), and a remaining server/UDP blocker (ServerSocket/DatagramSocket/MulticastSocket) — the only networking APIs that truly cannot run in a browser page.
+- lib/apidb.ts corrected: java/net/ is natively 'hosted', and the URL notes describe the live bridge semantics (HTTP ≥ 400 → catchable FileNotFoundException) instead of claiming UnsupportedOperationException.
+- Entry-point detection falls back to any static main(String[])-shaped method when no public static main exists (non-public mains, mains inside runtime jar entries), with the detection source labeled in the report.
+- GUI blocker recommendations now point at best-effort mode explicitly instead of dead-ending the user.
+- New entryfallback.jar sample (package-private static main) plus regression tests asserting the HTTP/socket findings are warnings, not blockers.
+
+### Fixes
+
+- Stale 'ENTRY POINT none detected' and networking blockers for Socket / URL.openStream / HttpURLConnection / URL.openConnection / URLConnection.getInputStream in real-world JAR reports.
+
+### Honest limits at this release
+
+- GUI (AWT/Swing) and Java serialization remain genuine blockers in strict mode; the fix only stops networking from being misreported alongside them.
+
+Tags: `analyzer` `apidb` `entry-point` `fix`
+
+## [1.0.8] 2026-12-21 — Free hosted gateway on Supabase Edge (“Serverless TCP, no server to babysit”) · Patch
+
+The socket gateway deployed as a Supabase Edge Function (Deno Deno.connect) — live, health-verified, and token-protected — giving every user a free hosted bridge without running anything locally. (In 1.1.0 this became the automatic default; here it arrived as a deployable option.)
+
+### Highlights
+
+- gateway/supabase/index.ts: the same long-poll protocol (connect/send/recv/close/health) as the local and Vercel gateways, implemented with Deno.connect outbound TCP and EdgeRuntime.waitUntil session pumps.
+- Deployed and verified live: function jar2wasm-gateway on the project, secret JAR2WASM_GATEWAY_TOKEN set, /health answering {ok, sessions, protected: true}, unauthenticated calls rejected.
+- Docs and UI updated end-to-end (gateway README, features registry, docs page, Config hints), and gateway/ excluded from the Next.js typecheck since it is standalone Deno code.
+- Protocol parity preserved: the Supabase gateway speaks the identical connect/send/recv/close/health protocol and token header as the local and Vercel gateways, so changing gateways is a config change, never a code change — the property the 1.1.0 zero-setup default relies on.
+
+### Honest limits at this release
+
+- Sessions live in isolate memory: rotation loses them (clean EOF), /recv caps at 25 s per invocation, free-plan quotas apply.
+- At this release the hosted URL still had to be pasted into Config by hand; the zero-setup default arrived in 1.1.0.
+
+Tags: `gateway` `supabase` `edge-function` `hosted`
+
+## [1.0.7] 2026-12-21 — Free Vercel gateway + gateway token auth (“An open relay is nobody's friend”) · Minor
+
+A serverless Vercel deployment of the socket gateway (gateway/vercel/) plus optional shared-secret token auth across every gateway variant, threaded end-to-end through config, pipeline, previews, and generated projects.
+
+### Highlights
+
+- gateway/vercel/: one serverless function speaking the identical protocol (token auth, CORS/OPTIONS, 25 s recv cap, idle sweep) — deployable on a free tier in minutes; project configured with root directory and encrypted token env.
+- Token auth everywhere: JAR2WASM_GATEWAY_TOKEN on the gateway, X-Jar2Wasm-Gateway-Token header from the runtime (both hosts), 401 → catchable SocketException pointing at the config, /health exempt for probes.
+- socketGatewayToken plumbed config → pipeline → runtime.json → preview worker → generated MAIN_JS_B, so downloaded projects authenticate exactly like the in-browser preview.
+- Local gateway learned the same token enforcement; embedded SOCKET_GATEWAY_SOURCE regenerated in lockstep (a test asserts byte-identity with gateway/socket-gateway.mjs).
+- Real-HTTP protocol tests for the Vercel handler: 401 without token, 200 with, full connect/send/recv/close over a real TCP echo server.
+
+### Fixes
+
+- Generated projects previously dropped the gateway settings from runtime.json; they are now applied by MAIN_JS_B like the preview.
+
+### Honest limits at this release
+
+- The Vercel connector could not perform the project's first deployment (a projectSettings schema bug); the source ships ready for a one-click dashboard/git deploy. The Supabase deployment in 1.0.8 is the live hosted path.
+- Serverless sessions are warm-instance memory — best-effort, as documented.
+
+Tags: `gateway` `vercel` `auth` `token`
+
+## [1.0.6] 2026-12-21 — Networking bridge + best-effort conversion (“The browser finally talks back”) · Minor
+
+The release that ended 'networking is a blocker' as a blanket verdict: HTTP over synchronous XHR, raw client TCP through a long-poll gateway (the closest possible equivalent to a WebSocket bridge for a blocking guest), and a best-effort mode that converts JARs with labeled stubs instead of refusing them outright.
+
+### Highlights
+
+- HTTP bridge (both hosts): URL.openStream and URLConnection/HttpURLConnection — methods, properties, request bodies, response headers/codes, error streams, timeouts, status constants — over synchronous XMLHttpRequest, with HTTP ≥ 400 surfacing as catchable FileNotFoundException and the page's CORS policy applying.
+- Socket gateway: gateway/socket-gateway.mjs (Node built-ins only) holds real TCP connections behind POST /connect, /send, GET /recv long-poll, /close; java.net.Socket/InetAddress/InetSocketAddress run through it in both the TS host and the generated runtime, byte-for-byte mirrored (host-sync test).
+- Why not WebSocket: async callbacks can never fire while single-threaded WASM run() blocks the event loop — polling through a gateway is the honest equivalent, and the code/docs say so instead of pretending otherwise.
+- Best-effort mode: strict refusal remains the default, but when enabled, unsupported calls (GUI devices, threads, reflection, unimplemented JDK classes) become labeled runtime stubs throwing catchable UnsupportedOperationException, listed in diagnostics/compatibility-report.json under coverage.stubs.
+- New samples httpdemo.jar (live HTTP), sockdemo.jar (raw TCP via gateway), besteffort.jar (stub-catching demo) with dual-host tests (fake XHR + real gateway + real TCP echo).
+
+### Fixes
+
+- URLConnection#getRequestMethod classification gap; cross-realm XHR ArrayBuffer handling in both hosts; generated-project runtime.json now actually carries gateway settings.
+
+### Honest limits at this release
+
+- A gateway had to be run and configured by hand (hosted defaults came later); no gateway → loud catchable SocketException by design.
+- ServerSocket/UDP unbridged; HTTP is CORS-bound like any browser fetch; in-memory streams only on the file side.
+
+Tags: `networking` `http` `socket` `gateway` `best-effort`
+
+## [1.0.5] 2026-12-21 — Java 5 acceptance wave (“Major 49 joins the party”) · Minor
+
+Java 5 (bytecode major 49) JARs — a huge share of real-world archives — translate properly: file IO over an in-memory VFS, URL value semantics, AWT Point/Dimension value classes, and synchronized blocks.
+
+### Highlights
+
+- java.io.File, FileInputStream/FileOutputStream, RandomAccessFile over an in-memory virtual filesystem (mkdirs/exists/length/seek/read/write) in both hosts; nothing touches the host disk.
+- java.net.URL value semantics: parsing (protocol/host/port/path/query/ref/userInfo), relative resolution, equals/hashCode/sameFile — with live fetching delegated to the HTTP bridge.
+- AWT Point/Dimension implemented as real translated value classes with fields; AWTException joins the exception table.
+- synchronized blocks compile: monitorenter/monitorexit emit as no-ops (correct for a single-threaded runtime; uncontended locks cost nothing).
+- java15.jar fixture (major 49) oracle-verified byte-for-byte against a real JVM in both hosts; constructor dispatch via classifyCtor; a real-static getstatic offset bug in the emitter found and fixed.
+
+### Fixes
+
+- Static-field access to real translated statics previously omitted the S0 offset in emitted code.
+- File display paths in host error messages aligned across both hosts.
+
+### Honest limits at this release
+
+- The VFS is per-run memory: no persistence bridge to localStorage/IndexedDB yet (still a planned item).
+
+Tags: `java5` `vfs` `file-io` `url` `synchronized`
+
+## [1.0.4] 2026-12-20 — Wave 3: workspace, reproducibility, offline (“~45 more shipped capabilities”) · Minor
+
+The third overhaul wave: a deep inspector, a batch sample lab, reproducibility re-runs with byte-compare, an offline service worker, and the long tail of workspace polish — all shipped, all tested.
+
+### Highlights
+
+- Deep inspector: WASM section deep-inspection, nested-archive re-scan at depth ≤ 2, instruction inventory, unreachable-class detection, entry-point candidates, dependency/structure tabs.
+- Sample laboratory batch verification: analyze + convert every runnable fixture in-tab and report per-sample verification results.
+- Reproducibility: re-run a conversion and byte-compare artifacts, naming differing files; per-file downloads and WASM-only download; log copy + diagnostics preview.
+- Offline: service-worker app-shell/sample cache with a topbar 'offline-ready' badge; reduced-motion support; visible focus + skip link.
+- History dashboard stats and JSON export/import merge; projects sorting/storage size; compare swap + JSON/Markdown export.
+
+### Fixes
+
+- A literal NUL byte snuck into lib/depgraph.ts (found in review, replaced with an explicit \u0000 escape).
+
+### Honest limits at this release
+
+- Offline caching covers the app shell and samples; user files are never cached (read in-memory only, by design).
+
+Tags: `inspector` `batch` `offline` `reproducibility` `workspace`
+
+## [1.0.3] 2026-12-20 — Blueprint/datasheet theme rewrite (“Complete CSS overhaul”) · Patch
+
+A complete theme and CSS rewrite: the blueprint/datasheet identity the app still wears — engineering-grid surfaces, mono labels, hard status badges, and legible dense tables for very large reports.
+
+### Highlights
+
+- Full globals.css rewrite around design tokens (surfaces, borders, status colors) with light/dark color-scheme support.
+- Dense-data engineering look: stat grids, findings blocks, stage pipelines, and console boxes restyled for scanning 181-class reports at a glance.
+- Focus rings, skip link, and reduced-motion handling landed with the theme (accessibility as part of the visual pass, not an afterthought).
+- Status color system unified (ok/warn/err/strategy badges shared by tables, findings, pipeline stages, and the verification center) so a 181-class report reads the same everywhere it appears.
+
+### Honest limits at this release
+
+- Visual only — no behavior changes; conversion output was untouched.
+
+Tags: `theme` `css` `ui` `accessibility`
+
+## [1.0.2] 2026-12-20 — The 95-feature overhaul (“From converter to engineering tool”) · Minor
+
+The first overhaul wave (~95 capabilities): backend registry, compatibility database, deep package analysis, verification center, history/projects persistence, compare tooling, and a rebuilt UI — with an honest shipped-vs-planned feature index instead of marketing counts.
+
+### Highlights
+
+- Backend registry (native / TeaVM-assessed / wasm-package / JVM-in-WASM-assessed / report) with per-package eligibility reasons; unavailable backends say why instead of being faked.
+- API compatibility database: longest-prefix classification (translated / hosted / unsupported) with TeaVM column and browser alternatives, rendered live in the inspector and docs.
+- Package analysis depth: manifest table + download, Maven/Gradle coordinates and scopes, project-layout detection, nested JAR trees with download, resource inventory with inline preview, native-lib and WASM-asset inventories.
+- Verification center: produced ZIPs re-opened and checked (integrity, report, WASM validity/exports, strategy, size); a failed check fails the conversion.
+- Workspace: multi-file queue, drag-and-drop anywhere, clipboard paste, per-file re-analysis, custom output names, conversion history, IndexedDB project library, archive compare, migration checklist downloads.
+- Feature index at /features generated from lib/features.ts — 'planned' items (threads, reflection, javac-in-tab…) listed explicitly as not shipped.
+
+### Honest limits at this release
+
+- TeaVM and JVM-in-WASM are assessed but honestly unavailable in-browser (both need a JVM); source compilation and dependency resolution remain planned.
+
+Tags: `overhaul` `inspector` `backends` `verification` `history`
+
+## [1.0.1] 2026-12-20 — TeaVM-level classlib + exception model (“Bundled JDK, translated with your classes”) · Minor
+
+The translator grew a real classlib and real exceptions: bundled JDK reimplementations (collections, Random with exact seeded sequences, BigInteger, in-memory IO…) translated alongside user classes, plus try/catch/athrow over the exception-table subset — verified verbatim against a JVM oracle.
+
+### Highlights
+
+- Exception model: try/catch and athrow over the exception-table subset, ~30 exception classes in the host/runtime class tables, catchable host-raised exceptions with JDK messages.
+- Collections oracle run: 99 lines of output byte-identical to a real JVM in both hosts (including Random(42).nextInt() = -1170105035); HashMap/HashSet/LinkedHashMap, views, iterators, Arrays/Collections/Objects helpers.
+- TeaVM-inspired surface: Math, radix parse/format, bit utilities, Character casing/classification, Throwable messages, StringTokenizer, Optional.
+- Archive entry-count limit removed (size/ratio policy remains the guard); host/runtime parity test added so lib/host.ts and the generated runtime cannot drift.
+- Monitor no-ops, PrintWriter lazy side-record fix, and a fistful of emitter/translator bug fixes found by oracle diffing.
+
+### Fixes
+
+- aload shortcut opcode mapping (0x25 → 0x19), operand-slot/local overwrites, trap-condition inversions, dead goto after athrow, frame-at-address-0 handling — each pinned by a regression test.
+
+### Honest limits at this release
+
+- finally only via javac's duplicated-handler patterns; no stack-trace frames; HashMap iteration is insertion-ordered, not JDK bucket order.
+
+Tags: `classlib` `exceptions` `collections` `oracle-verified`
+
+## [1.0.0] 2026-12-20 — Jar2Wasm is born (“First light”) · Initial release
+
+The original end-to-end converter: browser-only JAR/ZIP analysis, a real bytecode→WASM translator with a host runtime, existing-WASM packaging, honest migration reports, deterministic ZIP output, and a JVM-oracle-verified sample suite — no server, no uploads, no installs.
+
+### Highlights
+
+- Complete engine: ZIP central-directory parser with security policy (ZIP-Slip, duplicates, symlinks, encryption, size/ratio bomb guards), JVM class-file parser, descriptor parser, package analyzer (manifest, entry points, versions, deps, resources, native libs, WASM assets).
+- Strategy B translator: pc-dispatch WASM emission with uniform 8-byte slots, function-table virtual dispatch, ~190 host imports for the whitelisted JDK surface (System.out of all types, String/StringBuilder, boxing, arrays, inheritance, switches, invokedynamic string concat).
+- Strategy C packager (validate + repackage existing .wasm verbatim) and strategy D (compatibility report + MIGRATION_PLAN.md, no fake executable); strategy A (JVM-in-WASM) identified and routed honestly, never silently selected.
+- 12-stage pipeline with real progress/logs and cooperative cancellation; deterministic packaging (fixed 1980 timestamps, sorted paths — same input, same bytes).
+- Worker-isolated preview with streamed console, stop/restart, fullscreen; sandboxed iframe preview for HTML apps.
+- Hand-assembled sample fixtures (hello, loops, inheritance, concat, resources, native rejection, corrupt archive, source projects) cross-checked against a real JVM during development.
+
+### Honest limits at this release
+
+- Console-style apps over a whitelisted surface only; threads, reflection, GUI, JNI, jsr/ret and multianewarray are coverage blockers from day one — reported, never faked.
+
+Tags: `initial-release` `translator` `pipeline` `security`
+
+## How to read this log
+
+- Versions follow the shipped `JAR2WASM_VERSION` stamped in the app footer and every artifact’s diagnostics.
+- Planned (not shipped) work lives in the feature index (`/features`), not here.
+- Networking’s arc: blanket blocker → bridged (1.0.6) → free hosted options (1.0.7/1.0.8) → hosted by default for everyone (1.1.0).

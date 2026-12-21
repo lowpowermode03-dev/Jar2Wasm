@@ -6,6 +6,7 @@ import {
   type ConversionConfig,
 } from "@/lib/config";
 import { DEFAULT_LIMITS, formatBytes, type SecurityLimits } from "@/lib/zipinspect";
+import { HOSTED_SOCKET_GATEWAY_URL, HOSTED_SOCKET_GATEWAY_TOKEN, LOCAL_SOCKET_GATEWAY_URL, socketGatewayMode, type SocketGatewayMode } from "@/lib/gateway";
 
 const MB = 1024 * 1024;
 
@@ -55,8 +56,24 @@ export function ConfigPanel({ config, onChange }: Props) {
     setErrors(parsed.errors);
   };
 
+  const gwMode = socketGatewayMode(config);
+  const setGatewayMode = (mode: SocketGatewayMode) => {
+    if (mode === "hosted") {
+      onChange({ ...config, socketGatewayEnabled: true, socketGateway: HOSTED_SOCKET_GATEWAY_URL, socketGatewayToken: HOSTED_SOCKET_GATEWAY_TOKEN }, []);
+    } else if (mode === "custom") {
+      onChange({
+        ...config, socketGatewayEnabled: true,
+        socketGateway: config.socketGateway && config.socketGateway !== HOSTED_SOCKET_GATEWAY_URL ? config.socketGateway : LOCAL_SOCKET_GATEWAY_URL,
+        socketGatewayToken: config.socketGatewayToken && config.socketGatewayToken !== HOSTED_SOCKET_GATEWAY_TOKEN ? config.socketGatewayToken : undefined,
+      }, []);
+    } else {
+      onChange({ ...config, socketGatewayEnabled: false, socketGateway: undefined, socketGatewayToken: undefined }, []);
+    }
+  };
+
   const isDefault = JSON.stringify(config.limits) === JSON.stringify(DEFAULT_LIMITS)
-    && config.initialPages === undefined && config.maxPages === undefined;
+    && config.initialPages === undefined && config.maxPages === undefined
+    && gwMode === "hosted" && config.bestEffort !== true;
 
   return (
     <div className="card" style={{ marginTop: 16 }}>
@@ -112,19 +129,61 @@ export function ConfigPanel({ config, onChange }: Props) {
                 value={config.maxPages ?? ""} onChange={(e) => setPages("maxPages", e.target.value)} />
             </div>
             <div>
-              <label className="flabel" htmlFor="cfg-gw">Socket gateway URL (optional)</label>
-              <input id="cfg-gw" className="txt" style={{ width: "100%" }} type="url" placeholder="http://localhost:8787"
-                value={config.socketGateway ?? ""}
-                onChange={(e) => onChange({ ...config, socketGateway: e.target.value.trim() === "" ? undefined : e.target.value.trim() }, [])} />
-              <div className="small faint">Base URL of gateway/socket-gateway.mjs, the long-poll bridge for raw java.net.Socket traffic (browsers have no blocking TCP API). HTTP (URL.openStream / URLConnection) never needs this — it runs over synchronous XHR. Free hosting: deploy <span className="mono">gateway/vercel/</span> (Vercel) or <span className="mono">gateway/supabase/</span> (Supabase Edge) — function-only, a few minutes — and paste its URL here.</div>
+              <label className="flabel" htmlFor="cfg-gwmode">Socket gateway — raw TCP / WebSocket-equivalent traffic</label>
+              <select id="cfg-gwmode" className="txt" value={gwMode}
+                onChange={(e) => setGatewayMode(e.target.value as SocketGatewayMode)}>
+                <option value="hosted">Hosted gateway — default for everyone (zero setup)</option>
+                <option value="custom">My own gateway (local or self-hosted)</option>
+                <option value="off">Off — raw sockets fail loudly (HTTP still works)</option>
+              </select>
+              <div className="small faint">
+                Browsers have no blocking TCP, and async WebSocket callbacks cannot fire while the
+                single-threaded WASM run() blocks — so every raw <span className="mono">java.net.Socket</span> connection
+                goes through this long-poll gateway, which holds the real TCP connection.
+                HTTP (<span className="mono">URL.openStream</span> / <span className="mono">URLConnection</span>) never needs it.
+              </div>
             </div>
-            <div>
-              <label className="flabel" htmlFor="cfg-gwtok">Socket gateway token (optional)</label>
-              <input id="cfg-gwtok" className="txt" style={{ width: "100%" }} type="password" autoComplete="off" placeholder="only for token-protected gateways"
-                value={config.socketGatewayToken ?? ""}
-                onChange={(e) => onChange({ ...config, socketGatewayToken: e.target.value === "" ? undefined : e.target.value }, [])} />
-              <div className="small faint">Shared secret sent to the gateway (and only the gateway) as <span className="mono">X-Jar2Wasm-Gateway-Token</span>. Set JAR2WASM_GATEWAY_TOKEN on the gateway deployment to the same value so the free hosted gateway is not an open relay.</div>
-            </div>
+            {gwMode === "hosted" && (
+              <div>
+                <div className="banner banner-info" style={{ marginBottom: 0 }}>
+                  <strong>Hosted gateway (already on):</strong>{" "}
+                  <span className="mono small">{HOSTED_SOCKET_GATEWAY_URL}</span>
+                  <div className="small" style={{ marginTop: 6 }}>
+                    The free Supabase Edge gateway is preconfigured for everyone — previews and downloaded
+                    projects carry it automatically, no token to paste. Caveats: it cannot reach
+                    <span className="mono"> 127.0.0.1</span> targets on your machine (choose “My own gateway” + the local
+                    gateway for those), and hosted sessions are best-effort (serverless memory).
+                    Switch to your own gateway for privacy/reliability.
+                  </div>
+                </div>
+              </div>
+            )}
+            {gwMode === "custom" && (
+              <>
+                <div>
+                  <label className="flabel" htmlFor="cfg-gw">My gateway URL</label>
+                  <input id="cfg-gw" className="txt" style={{ width: "100%" }} type="url" placeholder={LOCAL_SOCKET_GATEWAY_URL}
+                    value={config.socketGateway ?? ""}
+                    onChange={(e) => onChange({ ...config, socketGatewayEnabled: true, socketGateway: e.target.value.trim() === "" ? LOCAL_SOCKET_GATEWAY_URL : e.target.value.trim() }, [])} />
+                  <div className="small faint">Local: <span className="mono">node gateway/socket-gateway.mjs</span> (the only way to reach loopback servers). Self-hosted free deployments ship in <span className="mono">gateway/vercel/</span> and <span className="mono">gateway/supabase/</span>.</div>
+                </div>
+                <div>
+                  <label className="flabel" htmlFor="cfg-gwtok">My gateway token (only if your gateway requires one)</label>
+                  <input id="cfg-gwtok" className="txt" style={{ width: "100%" }} type="password" autoComplete="off" placeholder="only for token-protected gateways"
+                    value={config.socketGatewayToken ?? ""}
+                    onChange={(e) => onChange({ ...config, socketGatewayEnabled: true, socketGatewayToken: e.target.value === "" ? undefined : e.target.value }, [])} />
+                  <div className="small faint">Sent to your gateway (and only there) as <span className="mono">X-Jar2Wasm-Gateway-Token</span>; set the matching <span className="mono">JAR2WASM_GATEWAY_TOKEN</span> on your deployment.</div>
+                </div>
+              </>
+            )}
+            {gwMode === "off" && (
+              <div>
+                <div className="banner banner-info" style={{ marginBottom: 0 }}>
+                  Gateway <strong>off</strong>: raw socket connects throw a catchable <span className="mono">SocketException</span> at runtime.
+                  HTTP over synchronous XHR is unaffected. Choose “Hosted gateway” to turn the zero-setup default back on.
+                </div>
+              </div>
+            )}
             <div>
               <label className="flabel" htmlFor="cfg-best" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <input id="cfg-best" type="checkbox"

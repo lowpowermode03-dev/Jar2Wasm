@@ -558,7 +558,7 @@ export function createHost(
     s.host = host; s.port = port | 0;
     const gw = gatewayBase();
     if (gw === "") {
-      raiseExcMsg("java/net/SocketException", "no socket gateway configured: raw TCP cannot run in a browser tab; run gateway/socket-gateway.mjs and set __JAR2WASM_SOCKET_GATEWAY__");
+      raiseExcMsg("java/net/SocketException", "no socket gateway configured: raw TCP cannot run in a browser tab; the Jar2Wasm app supplies a free hosted gateway by default (Config -> Networking) — or run gateway/socket-gateway.mjs locally and set __JAR2WASM_SOCKET_GATEWAY__");
       return;
     }
     const res = syncJson("POST", gw + "/connect", { host, port: s.port }, 15000);

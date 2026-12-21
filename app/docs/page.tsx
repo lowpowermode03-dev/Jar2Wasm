@@ -24,7 +24,8 @@ export default function DocsPage() {
         <a href="#backends">Backends</a> · <a href="#api-database">API database</a> ·{" "}
         <a href="#verification">Verification</a> · <a href="#configuration">Configuration</a> ·{" "}
         <a href="#browser-runtime">Browser runtime</a> · <a href="#sample-laboratory">Samples</a> ·{" "}
-        <a href="/features">Feature index</a>
+        <a href="/features">Feature index</a> ·{" "}
+        <a href="/updates">Update log</a>
       </p>
 
       <h2 id="pipeline">The 12-stage conversion pipeline</h2>
@@ -216,13 +217,21 @@ export default function DocsPage() {
         Nested archives are re-scanned under the same policy at every level (depth ≤ 2, node budget enforced), so a
         hostile inner JAR cannot smuggle entries past the outer checks.
       </p>
+      <p>
+        <strong>Socket gateway (default for everyone):</strong> the default config enables the free hosted socket
+        gateway (<span className="mono">lib/gateway.ts</span>) so raw <span className="mono">java.net.Socket</span> traffic works with zero setup;
+        imported configs without a gateway field get the same default, invalid values fall back to it with a reported
+        adjustment, and an explicit <span className="mono">socketGatewayEnabled: false</span> (“Off”) is preserved across
+        export/import. Choose your own/local gateway in Conversion settings → Networking when you need loopback
+        (<span className="mono">127.0.0.1</span>) targets or a private deployment.
+      </p>
 
       <h2 id="browser-runtime">Browser runtime</h2>
       <ul>
         <li><strong>Isolation:</strong> translated modules run in a dedicated Web Worker; Stop terminates the worker outright. Strategy C HTML runs in a sandboxed iframe.</li>
         <li><strong>Console:</strong> stdout/stderr stream back over <code>postMessage</code> with an error inspector line for traps and host failures.</li>
         <li><strong>Virtual filesystem &amp; storage:</strong> the host runtime keeps app files in memory only. There is no persistence bridge to <code>localStorage</code>/<code>IndexedDB</code> — code that expects persistence is refused at coverage/analysis time rather than partially emulated.</li>
-        <li><strong>Networking:</strong> HTTP works in-browser — <code>URL.openStream</code> and <code>URLConnection</code>/<code>HttpURLConnection</code> run over synchronous XHR (the page&apos;s CORS policy applies, exactly as it would to <code>fetch</code>). Raw TCP (<code>java.net.Socket</code>) cannot: browsers expose no blocking TCP, and async WebSocket callbacks can never fire while the single-threaded WASM <code>run()</code> blocks the event loop. Sockets therefore run through the shipped long-poll gateway — start <code>node gateway/socket-gateway.mjs</code> next to your TCP server and set its URL in Config → Networking (or <code>socketGateway</code> in the generated <code>config/runtime.json</code>). With no gateway configured, socket connects fail loudly with a catchable <code>SocketException</code>. Generated projects include the gateway source under <code>gateway/</code>. No public open-relay gateway is used (none trustworthy exists); the free hosted options are the included Vercel (<code>gateway/vercel/</code>) and Supabase Edge (<code>gateway/supabase/</code>) serverless deployments, which should be protected with the <code>JAR2WASM_GATEWAY_TOKEN</code> secret — the matching token lives in Config → Networking and is sent only to the gateway.</li>
+        <li><strong>Networking:</strong> HTTP works in-browser — <code>URL.openStream</code> and <code>URLConnection</code>/<code>HttpURLConnection</code> run over synchronous XHR (the page&apos;s CORS policy applies, exactly as it would to <code>fetch</code>). Raw TCP (<code>java.net.Socket</code>) cannot run directly: browsers expose no blocking TCP, and async WebSocket callbacks can never fire while the single-threaded WASM <code>run()</code> blocks the event loop. Every raw-socket path therefore goes through the long-poll socket gateway, which holds the real TCP connection while the page polls it synchronously — the closest possible equivalent to a WebSocket bridge for a blocking guest. <strong>The free hosted gateway (Supabase Edge, <code>gateway/supabase/</code>) is on by default for everyone</strong> — zero setup in the preview and in downloaded projects (<code>socketGateway</code> in the generated <code>config/runtime.json</code>). Config → Networking switches between that hosted default, your own gateway (the local <code>node gateway/socket-gateway.mjs</code> — required for loopback targets like <code>127.0.0.1</code>, which a hosted gateway cannot reach — or a self-hosted Vercel/Supabase deployment with your own <code>JAR2WASM_GATEWAY_TOKEN</code>), or Off (sockets then fail loudly with a catchable <code>SocketException</code>). Honest hosted caveats: the shared hosted token ships in client code by design (see <code>lib/gateway.ts</code>), sessions are best-effort serverless memory, and long-polls cap at 25 s per invocation (the runtime re-polls). ServerSocket/UDP remain unbridged — browsers cannot listen on ports. See the <a href="/updates">update log</a> for how this evolved (1.0.6 → 1.0.8 → 1.1.0).</li>
         <li><strong>Best-effort conversion:</strong> strict mode refuses JARs that reference unsupported APIs. Enabling Config → Best-effort converts them anyway: each unsupported call site becomes a labeled stub throwing <code>UnsupportedOperationException</code> at runtime (catchable, and listed in <code>diagnostics/compatibility-report.json</code> under <code>coverage.stubs</code>) so the rest of the application still runs.</li>
         <li><strong>Display:</strong> preview sizes are adjustable, with a fullscreen mode; the downloadable project is a plain static site you can restyle freely.</li>
       </ul>

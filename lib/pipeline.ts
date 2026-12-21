@@ -29,6 +29,7 @@ import {
 import { formatBytes, DEFAULT_LIMITS, type SecurityLimits } from "./zipinspect";
 import { verifyConversion, verificationSummary, verificationOk, type VerificationCheck } from "./verify";
 import { backendById, backendForStrategy, buildInfo, type BackendId } from "./backends";
+import { HOSTED_SOCKET_GATEWAY_URL, HOSTED_SOCKET_GATEWAY_TOKEN, isHostedSocketGateway } from "./gateway";
 
 export const STAGE_NAMES = [
   "Validate upload",
@@ -218,7 +219,10 @@ export interface RunConversionOptions {
   config?: ConversionConfig;
   /** Best-effort conversion override (wins over config.bestEffort). */
   bestEffort?: boolean;
-  /** Socket gateway base URL override (wins over config.socketGateway). */
+  /** Socket gateway base URL override (wins over config.socketGateway).
+   *  Explicit "" disables the gateway for this conversion. When neither
+   *  this nor the config supplies a gateway, the free hosted gateway
+   *  (lib/gateway.ts) is used so raw sockets work for everyone. */
   socketGateway?: string;
   onEvent: PipelineEventSink;
 }
@@ -231,8 +235,18 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
     opts.onEvent(e);
   };
   const bestEffort = opts.bestEffort ?? opts.config?.bestEffort ?? false;
-  const socketGateway = (opts.socketGateway ?? opts.config?.socketGateway ?? "").trim().replace(/\/+$/, "");
-  const socketGatewayToken = (opts.config?.socketGatewayToken ?? "").trim();
+  // Gateway resolution: the hosted gateway is the default for everyone.
+  // An explicit opts.socketGateway="" or a config with
+  // socketGatewayEnabled=false turns it off; a custom URL (option or
+  // config) overrides the hosted one; no gateway anywhere => hosted.
+  const gatewayDisabled = opts.socketGateway === "" ||
+    (opts.socketGateway === undefined && opts.config?.socketGatewayEnabled === false);
+  let socketGateway = gatewayDisabled ? "" :
+    (opts.socketGateway ?? opts.config?.socketGateway ?? HOSTED_SOCKET_GATEWAY_URL).trim().replace(/\/+$/, "");
+  let socketGatewayToken = gatewayDisabled ? "" : (opts.config?.socketGatewayToken ?? "").trim();
+  if (!socketGatewayToken && socketGateway && isHostedSocketGateway(socketGateway)) {
+    socketGatewayToken = HOSTED_SOCKET_GATEWAY_TOKEN;
+  }
   const effectiveLimits = opts.config?.limits ?? opts.limits;
   const stageDurationsMs: number[] = STAGE_NAMES.map(() => 0);
   const stage = async <T>(idx: number, fn: () => Promise<T> | T): Promise<T> => {
@@ -320,6 +334,7 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
       `API findings: ${blockers.length} blocker(s), ${warnings.length} warning(s).`,
       ...blockers.slice(0, 8).map((b) => `[blocker] ${b.category}: ${b.api} — ${b.recommendation}`),
       ...warnings.slice(0, 4).map((w) => `[warning] ${w.category}: ${w.api} — ${w.recommendation}`),
+      ...(socketGateway ? [`Socket gateway: ${socketGateway}${isHostedSocketGateway(socketGateway) ? " (hosted default — raw sockets work with zero setup; loopback targets need a local gateway)" : ""}`] : ["Socket gateway: off (HTTP still works; raw TCP will fail loudly with a catchable SocketException)."]),
     ]);
   });
 
