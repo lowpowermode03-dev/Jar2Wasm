@@ -17,7 +17,11 @@ export const RUNTIME_JS_SOURCE = String.raw`
     SIMPLE_ENTRY: 36, HASHMAP_KEYITER: 37, HASHMAP_VALITER: 38, HASHMAP_ENTRYITER: 39,
     HASHMAP_KEYSET: 40, HASHMAP_VALUES: 41, HASHMAP_ENTRYSET: 42, LINKEDLIST_ITR: 43,
     ARRAYS_ARRAYLIST: 44, BAOS: 45, BAIS: 46, STRING_WRITER: 47, STRING_READER: 48,
-    BUFFERED_READER: 49, PRINT_WRITER: 50, BIGINTEGER: 51 };
+    BUFFERED_READER: 49, PRINT_WRITER: 50, BIGINTEGER: 51,
+    POINT: 62, DIMENSION: 63, BUFFERED_IMAGE: 78, CANVAS: 79, GRAPHICS: 80,
+    POINTER_INFO: 82, ROBOT: 83, JOPTION_PANE: 84, BORDER_LAYOUT: 86,
+    JFILE_CHOOSER: 87, FN_FILTER: 88, COLOR: 90, OBJECT_OUTPUT_STREAM: 92,
+    OBJECT_INPUT_STREAM: 93, INSETS: 94, RECTANGLE: 95, AFFINE_TRANSFORM: 96 };
 
   function javaDoubleToString(x) {
     if (x !== x) return "NaN";
@@ -39,6 +43,7 @@ export const RUNTIME_JS_SOURCE = String.raw`
   function createHost(getMemory, hooks, options) {
     options = options || {};
     var classNames = options.classNames || [];
+    var serialMeta = options.serialMeta || {};
     var enc = new TextEncoder();
     var dec = new TextDecoder();
     function dv() { return new DataView(getMemory().buffer); }
@@ -602,6 +607,1873 @@ export const RUNTIME_JS_SOURCE = String.raw`
     }
     function isaRecOf(recv) { return st(recv, function () { return { kind: "isa", host: "", addr: "", port: 0 }; }); }
 
+  // ---- headless AWT/Swing subset -------------------------------------------
+  // Geometry value classes (Point/Dimension/Rectangle/Insets/Color/
+  // BorderLayout/PointerInfo/AffineTransform) keep fields in guest memory at
+  // the translator's PSEUDO_FIELDS offsets, so guest field access and host
+  // arithmetic agree. Pixel buffers, graphics state, component trees and
+  // dialog/chooser state live in host side records keyed by pointer.
+  function cidOf(name, fb) { const v = idByName.get(name); return v === undefined ? fb : v; }
+  function allocPoint(x, y) {
+    const p = allocObj(cidOf("java/awt/Point", 62), 16);
+    writeI32(p + 8, x | 0); writeI32(p + 12, y | 0);
+    return p;
+  }
+  function allocDimension(w, h) {
+    const p = allocObj(cidOf("java/awt/Dimension", 63), 16);
+    writeI32(p + 8, w | 0); writeI32(p + 12, h | 0);
+    return p;
+  }
+  function allocRectangle(x, y, w, h) {
+    const p = allocObj(cidOf("java/awt/Rectangle", 95), 24);
+    writeI32(p + 8, x | 0); writeI32(p + 12, y | 0); writeI32(p + 16, w | 0); writeI32(p + 20, h | 0);
+    return p;
+  }
+  function rectFields(p) { return [readI32(p + 8), readI32(p + 12), readI32(p + 16), readI32(p + 20)]; }
+  function allocInsets(t, l, b, r) {
+    const p = allocObj(cidOf("java/awt/Insets", 94), 24);
+    writeI32(p + 8, t | 0); writeI32(p + 12, l | 0); writeI32(p + 16, b | 0); writeI32(p + 20, r | 0);
+    return p;
+  }
+  function allocColor(argb) {
+    const p = allocObj(cidOf("java/awt/Color", 90), 16);
+    writeI32(p + 8, argb | 0);
+    return p;
+  }
+  function colorValue(p) { return p === 0 ? 0xff000000 : readI32(p + 8) | 0; }
+  function allocShell(name, fb) { return allocObj(cidOf(name, fb), 16); }
+  function allocIntArray(vals) {
+    const p = alloc(12 + vals.length * 4);
+    writeI32(p, CID.ARRAY); writeI32(p + 4, vals.length); writeI32(p + 8, 10);
+    for (let i = 0; i < vals.length; i++) writeI32(p + 12 + i * 4, vals[i] | 0);
+    return p;
+  }
+  function allocFloatArray(vals) {
+    const p = alloc(12 + vals.length * 4);
+    writeI32(p, CID.ARRAY); writeI32(p + 4, vals.length); writeI32(p + 8, 6);
+    const d = dv();
+    for (let i = 0; i < vals.length; i++) d.setFloat32(p + 12 + i * 4, vals[i], true);
+    return p;
+  }
+  function readIntArray(p) {
+    const out = [];
+    if (p === 0) return out;
+    const len = readI32(p + 4);
+    for (let i = 0; i < len; i++) out.push(readI32(p + 12 + i * 4));
+    return out;
+  }
+  function readStringArray(p) {
+    const out = [];
+    if (p === 0) return out;
+    const len = readI32(p + 4);
+    for (let i = 0; i < len; i++) { const e = readI32(p + 12 + i * 4); out.push(e === 0 ? null : readString(e)); }
+    return out;
+  }
+  function colorComp255(v, label) {
+    const x = v | 0;
+    if (x < 0 || x > 255) { raiseExcMsg("java/lang/IllegalArgumentException", "Color parameter outside of the range: " + label); return 0; }
+    return x;
+  }
+  function cf255(v) { return Math.min(255, Math.max(0, Math.floor(v * 255 + 0.5))); }
+  function hsbToRgb(h, s, b) {
+    let hh = h - Math.floor(h);
+    const i = Math.floor(hh * 6) % 6;
+    const f = hh * 6 - Math.floor(hh * 6);
+    const p = b * (1 - s), q = b * (1 - s * f), t = b * (1 - s * (1 - f));
+    let r = 0, g = 0, bl = 0;
+    if (i === 0) { r = b; g = t; bl = p; }
+    else if (i === 1) { r = q; g = b; bl = p; }
+    else if (i === 2) { r = p; g = b; bl = t; }
+    else if (i === 3) { r = p; g = q; bl = b; }
+    else if (i === 4) { r = t; g = p; bl = b; }
+    else { r = b; g = p; bl = q; }
+    return (0xff000000 | (cf255(r) << 16) | (cf255(g) << 8) | cf255(bl)) | 0;
+  }
+  function rgbToHsb(r, g, b) {
+    const min = Math.min(r, g, b), max = Math.max(r, g, b);
+    const delta = max - min;
+    let h = 0;
+    if (delta !== 0) {
+      if (max === r) h = ((g - b) / delta) % 6;
+      else if (max === g) h = (b - r) / delta + 2;
+      else h = (r - g) / delta + 4;
+      h *= 60; if (h < 0) h += 360;
+    }
+    const s = max === 0 ? 0 : delta / max;
+    return [h / 360, s, max / 255];
+  }
+  const NAMED_COLORS = {
+    black: 0xff000000, blue: 0xff0000ff, cyan: 0xff00ffff, darkgray: 0xff404040,
+    gray: 0xff808080, grey: 0xff808080, green: 0xff00ff00, lightgray: 0xffc0c0c0,
+    magenta: 0xffff00ff, orange: 0xffffc800, pink: 0xffffafaf, red: 0xffff0000,
+    white: 0xffffffff, yellow: 0xffffff00,
+  };
+  function colorFromName(name) {
+    if (name === null || name === undefined) return null;
+    const key = String(name).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(NAMED_COLORS, key) ? NAMED_COLORS[key] | 0 : null;
+  }
+  // ---- java.awt.image.BufferedImage ---------------------------------------
+  function biStateOf(recv) { return st(recv, () => ({ kind: "bufimg", w: 0, h: 0, type: 0, px: new Int32Array(0) })); }
+  function biSetup(recv, w, h, type) {
+    const ww = w | 0, hh = h | 0;
+    if (ww <= 0 || hh <= 0) { raiseExcMsg("java/lang/IllegalArgumentException", "width and height must be > 0"); return; }
+    let t = type | 0; if (t < 0 || t > 13) t = 0;
+    HK.set(recv, { kind: "bufimg", w: ww, h: hh, type: t, px: new Int32Array(ww * hh) });
+  }
+  function biIndex(s, x, y) {
+    if (x < 0 || y < 0 || x >= s.w || y >= s.h) { raiseExc("java/lang/ArrayIndexOutOfBoundsException"); return -1; }
+    return y * s.w + x;
+  }
+  function biNewImage(w, h, type) {
+    const p = allocObj(cidOf("java/awt/image/BufferedImage", 78), 16);
+    biSetup(p, w, h, type);
+    return p;
+  }
+  // ---- java.awt.Graphics ---------------------------------------------------
+  function gfxStateOf(recv) {
+    return st(recv, () => ({ kind: "gfx", img: 0, argb: 0xff000000, colorPtr: 0, xor: 0, font: 0, clip: null, tx: 0, ty: 0, stroke: 0, xform: 0, hints: new Map() }));
+  }
+  function gfxNew(img) {
+    const p = allocObj(cidOf("java/awt/Graphics", 80), 16);
+    const s = gfxStateOf(p);
+    s.img = img || 0;
+    const bs = img ? HK.get(img) : null;
+    if (bs && bs.kind === "bufimg") s.clip = { x: 0, y: 0, w: bs.w, h: bs.h };
+    return p;
+  }
+  function gfxPlot(s, x, y, argb) {
+    if (!s.img) return;
+    const bs = HK.get(s.img);
+    if (!bs || bs.kind !== "bufimg") return;
+    const xx = (x | 0) + s.tx, yy = (y | 0) + s.ty;
+    if (xx < 0 || yy < 0 || xx >= bs.w || yy >= bs.h) return;
+    if (s.clip && (xx < s.clip.x || yy < s.clip.y || xx >= s.clip.x + s.clip.w || yy >= s.clip.y + s.clip.h)) return;
+    const i = yy * bs.w + xx;
+    bs.px[i] = (s.xor ? (bs.px[i] ^ s.xor) : argb) | 0;
+  }
+  function gfxLineImpl(s, x0, y0, x1, y1, argb) {
+    let ax = x0 | 0, ay = y0 | 0; const bx = x1 | 0, by = y1 | 0;
+    const dx = Math.abs(bx - ax), dy = -Math.abs(by - ay);
+    const sx = ax < bx ? 1 : -1, sy = ay < by ? 1 : -1;
+    let err = dx + dy;
+    for (;;) {
+      gfxPlot(s, ax, ay, argb);
+      if (ax === bx && ay === by) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; ax += sx; }
+      if (e2 <= dx) { err += dx; ay += sy; }
+    }
+  }
+  function gfxFillRectImpl(s, x, y, w, h, argb) {
+    for (let yy = y | 0; yy < (y | 0) + (h | 0); yy++) for (let xx = x | 0; xx < (x | 0) + (w | 0); xx++) gfxPlot(s, xx, yy, argb);
+  }
+  function gfxRectImpl(s, x, y, w, h, argb) {
+    if ((w | 0) < 0 || (h | 0) < 0) return;
+    const x0 = x | 0, y0 = y | 0, x1 = x0 + (w | 0), y1 = y0 + (h | 0);
+    for (let xx = x0; xx <= x1; xx++) { gfxPlot(s, xx, y0, argb); gfxPlot(s, xx, y1, argb); }
+    for (let yy = y0; yy <= y1; yy++) { gfxPlot(s, x0, yy, argb); gfxPlot(s, x1, yy, argb); }
+  }
+  function gfxOvalFillImpl(s, x, y, w, h, argb) {
+    const ww = w | 0, hh = h | 0;
+    if (ww <= 0 || hh <= 0) return;
+    const cx = (x | 0) + ww / 2, cy = (y | 0) + hh / 2;
+    const rx = ww / 2, ry = hh / 2;
+    for (let yy = y | 0; yy < (y | 0) + hh; yy++) {
+      for (let xx = x | 0; xx < (x | 0) + ww; xx++) {
+        const nx = (xx + 0.5 - cx) / rx, ny = (yy + 0.5 - cy) / ry;
+        if (nx * nx + ny * ny <= 1) gfxPlot(s, xx, yy, argb);
+      }
+    }
+  }
+  function gfxOvalImpl(s, x, y, w, h, argb) {
+    const ww = w | 0, hh = h | 0;
+    if (ww < 0 || hh < 0) return;
+    const cx = (x | 0) + ww / 2, cy = (y | 0) + hh / 2;
+    const rx = ww / 2, ry = hh / 2;
+    const steps = Math.max(16, (ww + hh) * 2);
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * Math.PI * 2;
+      gfxPlot(s, Math.round(cx + rx * Math.cos(t) - 0.5), Math.round(cy + ry * Math.sin(t) - 0.5), argb);
+    }
+  }
+  function gfxArcImpl(s, x, y, w, h, start, extent, argb, fill) {
+    const ww = w | 0, hh = h | 0;
+    if (ww <= 0 || hh <= 0) return;
+    const cx = (x | 0) + ww / 2, cy = (y | 0) + hh / 2;
+    const rx = ww / 2, ry = hh / 2;
+    const a0 = (start | 0) * Math.PI / 180, ae = (extent | 0) * Math.PI / 180;
+    if (fill) {
+      for (let yy = y | 0; yy < (y | 0) + hh; yy++) {
+        for (let xx = x | 0; xx < (x | 0) + ww; xx++) {
+          const nx = (xx + 0.5 - cx) / rx, ny = (yy + 0.5 - cy) / ry;
+          if (nx * nx + ny * ny > 1) continue;
+          let ang = Math.atan2(cy - (yy + 0.5), (xx + 0.5) - cx);
+          let rel = ang - a0;
+          while (rel < 0) rel += Math.PI * 2;
+          while (rel >= Math.PI * 2) rel -= Math.PI * 2;
+          const ext = ae >= 0 ? ae : ae + Math.PI * 2;
+          if (rel <= ext) gfxPlot(s, xx, yy, argb);
+        }
+      }
+    } else {
+      const steps = Math.max(8, Math.floor(Math.abs(ae) * Math.max(ww, hh)));
+      for (let i = 0; i <= steps; i++) {
+        const t = a0 + (ae * i) / steps;
+        gfxPlot(s, Math.round(cx + rx * Math.cos(t) - 0.5), Math.round(cy - ry * Math.sin(t) - 0.5), argb);
+      }
+    }
+  }
+  function gfxPolygonImpl(s, pts, argb, fill) {
+    if (!pts || pts.length === 0) return;
+    if (!fill) {
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        gfxLineImpl(s, a[0], a[1], b[0], b[1], argb);
+      }
+      return;
+    }
+    let ymin = pts[0][1], ymax = pts[0][1];
+    for (const p of pts) { ymin = Math.min(ymin, p[1]); ymax = Math.max(ymax, p[1]); }
+    for (let y = ymin; y <= ymax; y++) {
+      const xs = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        if (a[1] === b[1]) continue;
+        const ylo = Math.min(a[1], b[1]), yhi = Math.max(a[1], b[1]);
+        if (y < ylo || y >= yhi) continue;
+        xs.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+      }
+      xs.sort((p, q) => p - q);
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const x0 = Math.ceil(xs[i]), x1 = Math.floor(xs[i + 1]);
+        for (let xx = x0; xx <= x1; xx++) gfxPlot(s, xx, y, argb);
+      }
+    }
+  }
+  function gfxBlitImpl(s, src, dx, dy, dw, dh, sx, sy, sw, sh) {
+    const ss = HK.get(src);
+    if (!ss || ss.kind !== "bufimg") return 0;
+    const dwd = dw | 0, dhd = dh | 0;
+    if (dwd <= 0 || dhd <= 0) return 1;
+    for (let yy = 0; yy < dhd; yy++) {
+      const srcY = (sy | 0) + Math.floor((yy * (sh | 0)) / dhd);
+      if (srcY < 0 || srcY >= ss.h) continue;
+      for (let xx = 0; xx < dwd; xx++) {
+        const srcX = (sx | 0) + Math.floor((xx * (sw | 0)) / dwd);
+        if (srcX < 0 || srcX >= ss.w) continue;
+        gfxPlot(s, (dx | 0) + xx, (dy | 0) + yy, ss.px[srcY * ss.w + srcX] | 0);
+      }
+    }
+    return 1;
+  }
+  function gfxDrawImageImpl(recv, img, rest) {
+    const s = gfxStateOf(recv);
+    const ss = HK.get(img);
+    if (!ss || ss.kind !== "bufimg") return 0;
+    const n = rest.length;
+    if (n === 3 || n === 4) return gfxBlitImpl(s, img, rest[0], rest[1], ss.w, ss.h, 0, 0, ss.w, ss.h);
+    if (n === 5 || n === 6) return gfxBlitImpl(s, img, rest[0], rest[1], rest[2], rest[3], 0, 0, ss.w, ss.h);
+    if (n === 9 || n === 10) return gfxBlitImpl(s, img, rest[0], rest[1], (rest[2] | 0) - (rest[0] | 0), (rest[3] | 0) - (rest[1] | 0), rest[4], rest[5], (rest[6] | 0) - (rest[4] | 0), (rest[7] | 0) - (rest[5] | 0));
+    return 0;
+  }
+  // ---- java.awt.Component / Container / Canvas -----------------------------
+  function compStateOf(recv) {
+    return st(recv, () => ({ kind: "comp", x: 0, y: 0, w: 0, h: 0, bg: 0, fg: 0, font: 0, visible: true, enabled: true, focusable: true, name: "", parent: 0, children: [], layout: 0, gc: 0, treelock: 0, orientation: 0 }));
+  }
+  // ---- MouseInfo / PointerInfo / Robot -------------------------------------
+  function ptrInfoNew(pt, dev) {
+    const p = allocObj(cidOf("java/awt/PointerInfo", 82), 16);
+    writeI32(p + 8, pt | 0); writeI32(p + 12, dev | 0);
+    return p;
+  }
+  function robotStateOf(recv) { return st(recv, () => ({ kind: "robot", autoDelay: 0, autoWait: true })); }
+  // ---- javax.swing.JOptionPane ---------------------------------------------
+  function optPaneStateOf(recv) {
+    return st(recv, () => ({ kind: "optpane", message: 0, value: 0, options: 0, initial: 0, messageType: 1, optionType: 0 }));
+  }
+  // ---- javax.swing.UIManager ------------------------------------------------
+  const uiMgrValues = new Map();
+  let uiDefaultsObj = 0;
+  let uiLafObj = 0;
+  const uiLafInfos = [];
+  function uiMgrKey(keyPtr) {
+    if (keyPtr === 0) return "";
+    return readI32(keyPtr) === CID.STRING ? readString(keyPtr) : String(keyPtr);
+  }
+  function uiMgrStored(keyPtr) {
+    const v = uiMgrValues.get(uiMgrKey(keyPtr));
+    return v === undefined ? 0 : v;
+  }
+  function uiMgrUnboxI32(v) {
+    if (v === 0) return 0;
+    const cid = readI32(v);
+    if (cid === CID.INTEGER || cid === CID.BYTE || cid === CID.SHORT || cid === CID.CHARACTER) return readI32(v + 8) | 0;
+    if (cid === CID.LONG) return Number(dv().getBigInt64(v + 8, true) & 0xffffffffn) | 0;
+    return 0;
+  }
+  function uiMgrUnboxBool(v) {
+    if (v === 0) return 0;
+    return readI32(v) === CID.BOOLEAN ? (readI32(v + 8) !== 0 ? 1 : 0) : 0;
+  }
+  function uiMgrLafInfos() {
+    if (uiLafInfos.length === 0) {
+      const defs = [
+        ["Metal", "javax.swing.plaf.metal.MetalLookAndFeel"],
+        ["Nimbus", "javax.swing.plaf.nimbus.NimbusLookAndFeel"],
+      ];
+      for (const d of defs) {
+        const p = allocObj(CID.OBJECT, 16);
+        HK.set(p, { kind: "lafinfo", name: d[0], cls: d[1] });
+        uiLafInfos.push(p);
+      }
+    }
+    return uiLafInfos;
+  }
+  // ---- javax.swing.JFileChooser ---------------------------------------------
+  function chooserStateOf(recv) {
+    return st(recv, () => ({ kind: "chooser", selectedFile: 0, currentDir: 0, filter: 0, mode: 0, multi: false, title: "", dialogType: 0, accessory: 0, view: 0 }));
+  }
+  function chooserDefaultFile() { return fileAlloc(vfsAbs(""), ""); }
+  function chooserDefaultDir() { return fileAlloc("/", "/"); }
+  // ---- javax.swing.filechooser.FileNameExtensionFilter ----------------------
+  function fnfStateOf(recv) { return st(recv, () => ({ kind: "fnfilter", exts: [], desc: "" })); }
+  function fnfDefaultDesc(exts) {
+    const parts = [];
+    for (const e of exts) parts.push("*." + e);
+    return parts.join(", ");
+  }
+  function fnfMake(extsPtr, descPtr) {
+    const p = allocObj(cidOf("javax/swing/filechooser/FileNameExtensionFilter", 88), 16);
+    const s = fnfStateOf(p);
+    const raw = readStringArray(extsPtr);
+    s.exts = [];
+    for (const e of raw) if (e !== null) s.exts.push(String(e).toLowerCase());
+    s.desc = descPtr ? readString(descPtr) : fnfDefaultDesc(s.exts);
+    return p;
+  }
+  // ---- java.awt.geom.AffineTransform ----------------------------------------
+  function affineRead(p) {
+    const d = dv();
+    const out = [];
+    for (let i = 0; i < 6; i++) out.push(d.getFloat64(p + 8 + i * 8, true));
+    return out;
+  }
+  function affineWrite(p, m) {
+    const d = dv();
+    for (let i = 0; i < 6; i++) d.setFloat64(p + 8 + i * 8, m[i], true);
+  }
+  function affineIdentityM() { return [1, 0, 0, 0, 1, 0]; }
+  function affineAlloc(m) {
+    const p = allocObj(cidOf("java/awt/geom/AffineTransform", 96), 56);
+    affineWrite(p, m);
+    return p;
+  }
+  function affineMul(a, b) {
+    return [
+      a[0] * b[0] + a[1] * b[3], a[0] * b[1] + a[1] * b[4], a[0] * b[2] + a[1] * b[5] + a[2],
+      a[3] * b[0] + a[4] * b[3], a[3] * b[1] + a[4] * b[4], a[3] * b[2] + a[4] * b[5] + a[5],
+    ];
+  }
+  function affineRotM(theta) {
+    const c = Math.cos(theta), s = Math.sin(theta);
+    return [c, s, 0, -s, c, 0];
+  }
+  function affineInverseM(m) {
+    const det = m[0] * m[4] - m[1] * m[3];
+    if (det === 0) return null;
+    const id = 1 / det;
+    return [
+      m[4] * id, -m[1] * id, (m[1] * m[5] - m[4] * m[2]) * id,
+      -m[3] * id, m[0] * id, (m[2] * m[3] - m[0] * m[5]) * id,
+    ];
+  }
+  // ---- Java serialization subset (ObjectOutputStream/ObjectInputStream) ----
+  // Implements the Java stream protocol (AC ED 00 05, TC_OBJECT/CLASSDESC/
+  // STRING/LONGSTRING/ARRAY/NULL/REFERENCE handles) over the runtime's
+  // existing stream records. Field layouts come from the translator's
+  // serialMeta (own fields per class + super link); the host flattens
+  // hierarchies superclass-first exactly like nested classdescs. Boxed
+  // types and BigInteger are synthesized. Custom writeObject/readObject/
+  // readResolve hooks and enums are NOT honored (documented subset).
+  function mutf8Encode(s) {
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c >= 0x0001 && c <= 0x007f) out.push(c);
+      else if (c <= 0x07ff) { out.push(0xc0 | ((c >> 6) & 0x1f)); out.push(0x80 | (c & 0x3f)); }
+      else { out.push(0xe0 | ((c >> 12) & 0x0f)); out.push(0x80 | ((c >> 6) & 0x3f)); out.push(0x80 | (c & 0x3f)); }
+    }
+    return out;
+  }
+  function mutf8Decode(bytes) {
+    let s = "";
+    let i = 0;
+    while (i < bytes.length) {
+      const b = bytes[i] & 0xff;
+      if (b < 0x80) { s += String.fromCharCode(b); i++; }
+      else if ((b & 0xe0) === 0xc0 && i + 1 < bytes.length) { s += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f)); i += 2; }
+      else if (i + 2 < bytes.length) { s += String.fromCharCode(((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f)); i += 3; }
+      else break;
+    }
+    return s;
+  }
+  function serFieldTc(desc) { const c = String(desc).charAt(0); return c === "L" ? "L" : c === "[" ? "[" : c; }
+  function serU2(rec, v) { rec.outBuf.push((v >> 8) & 0xff, v & 0xff); }
+  function serU4(rec, v) { rec.outBuf.push((v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff); }
+  function serU8(rec, v) {
+    let x = BigInt(v);
+    const tmp = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (let i = 7; i >= 0; i--) { tmp[i] = Number(x & 0xffn); x >>= 8n; }
+    for (let i = 0; i < 8; i++) rec.outBuf.push(tmp[i]);
+  }
+  function serWriteUtfRaw(rec, s) {
+    const b = mutf8Encode(s);
+    serU2(rec, b.length);
+    for (const x of b) rec.outBuf.push(x);
+  }
+  function oosStateOf(recv) {
+    return st(recv, () => ({ kind: "oos", out: 0, outBuf: [], primBuf: [], handles: new Map(), descHandles: new Map(), typeStrHandles: new Map(), nextHandle: 0x7e0000, started: false, closed: false }));
+  }
+  function oosHeader(rec) {
+    if (!rec.started) { rec.outBuf.push(0xac, 0xed, 0x00, 0x05); rec.started = true; }
+  }
+  function oosDrain(rec) {
+    if (rec.outBuf.length === 0) return;
+    streamWriteBytes(rec.out, new Uint8Array(rec.outBuf), 0, rec.outBuf.length);
+    rec.outBuf.length = 0;
+  }
+  function serWriteTypeString(rec, typeStr) {
+    const cached = rec.typeStrHandles.get(typeStr);
+    if (cached !== undefined) { rec.outBuf.push(0x71); serU4(rec, cached); return; }
+    rec.typeStrHandles.set(typeStr, rec.nextHandle++);
+    rec.outBuf.push(0x74);
+    serWriteUtfRaw(rec, typeStr);
+  }
+  function serWriteClassDesc(rec, name, fieldsOverride) {
+    const cached = rec.descHandles.get(name);
+    if (cached !== undefined) { rec.outBuf.push(0x71); serU4(rec, cached); return; }
+    const meta = serialMeta[name];
+    const fields = fieldsOverride || (meta ? meta.fields.filter((f) => !f.transient && f.name !== "serialVersionUID") : []);
+    rec.descHandles.set(name, rec.nextHandle++);
+    rec.outBuf.push(0x72);
+    serWriteUtfRaw(rec, name.replace(/\//g, "."));
+    serU8(rec, 0n);
+    rec.outBuf.push(0x02);
+    serU2(rec, fields.length);
+    for (const f of fields) {
+      const tc = f.tc.length === 1 ? f.tc : serFieldTc(f.tc);
+      rec.outBuf.push(tc.charCodeAt(0));
+      serWriteUtfRaw(rec, f.name);
+      if (tc === "L" || tc === "[") serWriteTypeString(rec, f.tc);
+    }
+    rec.outBuf.push(0x78);
+    const sup = !fieldsOverride && meta ? meta.super : null;
+    if (sup && serialMeta[sup]) serWriteClassDesc(rec, sup, null);
+    else rec.outBuf.push(0x70);
+  }
+  function serBoxedField(cid) {
+    if (cid === CID.INTEGER) return { name: "java/lang/Integer", fields: [{ name: "value", tc: "I" }] };
+    if (cid === CID.LONG) return { name: "java/lang/Long", fields: [{ name: "value", tc: "J" }] };
+    if (cid === CID.FLOAT) return { name: "java/lang/Float", fields: [{ name: "value", tc: "F" }] };
+    if (cid === CID.DOUBLE) return { name: "java/lang/Double", fields: [{ name: "value", tc: "D" }] };
+    if (cid === CID.BOOLEAN) return { name: "java/lang/Boolean", fields: [{ name: "value", tc: "Z" }] };
+    if (cid === CID.CHARACTER) return { name: "java/lang/Character", fields: [{ name: "value", tc: "C" }] };
+    if (cid === CID.BYTE) return { name: "java/lang/Byte", fields: [{ name: "value", tc: "B" }] };
+    if (cid === CID.SHORT) return { name: "java/lang/Short", fields: [{ name: "value", tc: "S" }] };
+    return null;
+  }
+  function serWritePrimFromMem(rec, ptr, off, tc) {
+    const d = dv();
+    if (tc === "Z") rec.outBuf.push(readI32(ptr + off) !== 0 ? 1 : 0);
+    else if (tc === "B") rec.outBuf.push(d.getInt8(ptr + off) & 0xff);
+    else if (tc === "C") serU2(rec, readI32(ptr + off) & 0xffff);
+    else if (tc === "S") serU2(rec, d.getInt16(ptr + off, true) & 0xffff);
+    else if (tc === "I") serU4(rec, readI32(ptr + off) >>> 0);
+    else if (tc === "J") serU8(rec, dv().getBigInt64(ptr + off, true));
+    else if (tc === "F") serU4(rec, dv().getUint32(ptr + off, true));
+    else if (tc === "D") serU8(rec, dv().getBigUint64(ptr + off, true));
+  }
+  function serWritePrimToMem(ptr, off, tc, v) {
+    const d = dv();
+    if (tc === "Z") writeI32(ptr + off, v !== 0 ? 1 : 0);
+    else if (tc === "B" || tc === "C" || tc === "S" || tc === "I") writeI32(ptr + off, v | 0);
+    else if (tc === "J") dv().setBigInt64(ptr + off, BigInt(v), true);
+    else if (tc === "F") dv().setFloat32(ptr + off, v, true);
+    else if (tc === "D") dv().setFloat64(ptr + off, v, true);
+  }
+  function serArrayClassName(ptr) {
+    const tc = readI32(ptr + 8);
+    if (tc === 4) return "[Z";
+    if (tc === 5) return "[C";
+    if (tc === 6) return "[F";
+    if (tc === 7) return "[D";
+    if (tc === 8) return "[B";
+    if (tc === 9) return "[S";
+    if (tc === 10) return "[I";
+    if (tc === 11) return "[J";
+    if (tc === -1) {
+      const len = readI32(ptr + 4);
+      if (len > 0) { const e = readI32(ptr + 12); if (e !== 0 && readI32(e) === CID.ARRAY) return "[" + serArrayClassName(e); }
+      return "[[Ljava.lang.Object;";
+    }
+    const elemName = classNames[tc];
+    if (!elemName) return "[Ljava.lang.Object;";
+    return "[L" + elemName.replace(/\//g, ".") + ";";
+  }
+  function serWriteArray(rec, ptr) {
+    rec.outBuf.push(0x75);
+    serWriteClassDesc(rec, serArrayClassName(ptr), []);
+    rec.handles.set(ptr, rec.nextHandle++);
+    const len = readI32(ptr + 4);
+    serU4(rec, len >>> 0);
+    const tc = readI32(ptr + 8);
+    if (tc === 4) { for (let i = 0; i < len; i++) rec.outBuf.push(dv().getUint8(ptr + 12 + i) & 1); }
+    else if (tc === 5) { for (let i = 0; i < len; i++) serU2(rec, dv().getUint16(ptr + 12 + i * 2, true)); }
+    else if (tc === 6) { for (let i = 0; i < len; i++) serU4(rec, dv().getUint32(ptr + 12 + i * 4, true)); }
+    else if (tc === 7) { for (let i = 0; i < len; i++) serU8(rec, dv().getBigUint64(ptr + 12 + i * 8, true)); }
+    else if (tc === 8) { for (let i = 0; i < len; i++) rec.outBuf.push(dv().getUint8(ptr + 12 + i)); }
+    else if (tc === 9) { for (let i = 0; i < len; i++) serU2(rec, dv().getUint16(ptr + 12 + i * 2, true)); }
+    else if (tc === 10) { for (let i = 0; i < len; i++) serU4(rec, readI32(ptr + 12 + i * 4) >>> 0); }
+    else if (tc === 11) { for (let i = 0; i < len; i++) serU8(rec, dv().getBigInt64(ptr + 12 + i * 8, true)); }
+    else { for (let i = 0; i < len; i++) serWriteValue(rec, readI32(ptr + 12 + i * 4)); }
+  }
+  function serWriteStringValue(rec, ptr) {
+    const s = readString(ptr);
+    const b = mutf8Encode(s);
+    rec.handles.set(ptr, rec.nextHandle++);
+    if (b.length <= 65535) { rec.outBuf.push(0x74); serU2(rec, b.length); }
+    else { rec.outBuf.push(0x7c); serU8(rec, BigInt(b.length)); }
+    for (const x of b) rec.outBuf.push(x);
+  }
+  function serWriteValue(rec, ptr) {
+    if (ptr === 0) { rec.outBuf.push(0x70); return; }
+    const cid = readI32(ptr);
+    if (cid === CID.STRING) {
+      const existing = rec.handles.get(ptr);
+      if (existing !== undefined) { rec.outBuf.push(0x71); serU4(rec, existing); return; }
+      serWriteStringValue(rec, ptr);
+      return;
+    }
+    const existing = rec.handles.get(ptr);
+    if (existing !== undefined) { rec.outBuf.push(0x71); serU4(rec, existing); return; }
+    if (cid === CID.ARRAY) { serWriteArray(rec, ptr); return; }
+    const boxed = serBoxedField(cid);
+    const isBig = cid === cidOf("java/math/BigInteger", 51);
+    const name = classNames[cid];
+    const meta = name ? serialMeta[name] : undefined;
+    const isObj = name === "java/lang/Object";
+    if (!boxed && !isBig && !meta && !isObj) {
+      raiseExcMsg("java/lang/UnsupportedOperationException", "Serialization of " + (name ? name.replace(/\//g, ".") : "unknown class") + " is not supported by this runtime");
+      return;
+    }
+    rec.outBuf.push(0x73);
+    if (boxed) serWriteClassDesc(rec, boxed.name, boxed.fields);
+    else if (isBig) serWriteClassDesc(rec, name, [{ name: "signum", tc: "I" }, { name: "mag", tc: "[I" }]);
+    else if (isObj) serWriteClassDesc(rec, name, []);
+    else serWriteClassDesc(rec, name, null);
+    rec.handles.set(ptr, rec.nextHandle++);
+    if (boxed) { serWritePrimFromMem(rec, ptr, 8, boxed.fields[0].tc); return; }
+    if (isBig) {
+      const stt = HK.get(ptr);
+      const v = stt && stt.kind === "bigint" ? stt.v : 0n;
+      const signum = v < 0n ? -1 : v > 0n ? 1 : 0;
+      serU4(rec, signum >>> 0);
+      const mag = [];
+      if (v !== 0n) { let a = v < 0n ? -v : v; while (a > 0n) { mag.unshift(Number(a & 0xffffffffn) | 0); a >>= 32n; } }
+      serWriteValue(rec, allocIntArray(mag));
+      return;
+    }
+    if (isObj) return;
+    const chain = [];
+    let cur = name;
+    const guard = new Set();
+    while (cur && serialMeta[cur] && !guard.has(cur)) { guard.add(cur); chain.unshift(cur); cur = serialMeta[cur].super; }
+    for (const cn of chain) {
+      for (const f of serialMeta[cn].fields) {
+        if (f.transient || f.name === "serialVersionUID") continue;
+        const tc = f.tc.length === 1 ? f.tc : serFieldTc(f.tc);
+        if (tc === "L" || tc === "[") serWriteValue(rec, readI32(ptr + f.off));
+        else serWritePrimFromMem(rec, ptr, f.off, tc);
+      }
+    }
+  }
+  function oisStateOf(recv) {
+    return st(recv, () => ({ kind: "ois", in: 0, buf: null, pos: 0, primBuf: null, primPos: 0, handlesArr: [], descs: new Map(), headerOk: false, hitEof: false, closed: false, markPos: 0 }));
+  }
+  function oisFill(rec) {
+    if (rec.buf !== null) return;
+    const u = HK.get(rec.in);
+    if (!u) { rec.buf = new Uint8Array(0); return; }
+    const data = streamBytesOf(rec.in);
+    const start = u.pos ? u.pos : 0;
+    rec.buf = new Uint8Array(data.slice(start));
+    u.pos = data.length;
+  }
+  function oisByte(rec) {
+    if (rec.pos >= rec.buf.length) { rec.hitEof = true; return -1; }
+    return rec.buf[rec.pos++];
+  }
+  function oisBytes(rec, n) {
+    const out = rec.buf.subarray(rec.pos, rec.pos + n);
+    rec.pos += out.length;
+    if (out.length < n) rec.hitEof = true;
+    return out;
+  }
+  function oisU2(rec) { const a = oisByte(rec), b = oisByte(rec); return ((a & 0xff) << 8) | (b & 0xff); }
+  function oisU4(rec) { return ((oisByte(rec) & 0xff) * 0x1000000 + (oisByte(rec) & 0xff) * 0x10000 + (oisByte(rec) & 0xff) * 0x100 + (oisByte(rec) & 0xff)) >>> 0; }
+  function oisU8(rec) {
+    let x = 0n;
+    for (let i = 0; i < 8; i++) x = (x << 8n) | BigInt(oisByte(rec) & 0xff);
+    return x;
+  }
+  function oisEnsureHeader(rec) {
+    if (rec.headerOk) return true;
+    oisFill(rec);
+    rec.headerOk = true;
+    rec.markPos = 4;
+    if (rec.buf.length < 4) { rec.hitEof = true; return false; }
+    const m0 = rec.buf[0], m1 = rec.buf[1], m2 = rec.buf[2], m3 = rec.buf[3];
+    rec.pos = 4;
+    if (m0 === 0xac && m1 === 0xed && m2 === 0x00 && m3 === 0x05) return true;
+    const hx = (v) => (v < 16 ? "0" : "") + v.toString(16).toUpperCase();
+    raiseExcMsg("java/io/StreamCorruptedException", "invalid stream header: " + hx(m0) + hx(m1) + hx(m2) + hx(m3));
+    return false;
+  }
+  function oisRegister(rec, ptr) { rec.handlesArr.push(ptr); return 0x7e0000 + rec.handlesArr.length - 1; }
+  function oisReadPrim(rec, tc) {
+    if (tc === "Z") return oisByte(rec) !== 0 ? 1 : 0;
+    if (tc === "B") { const b = oisByte(rec) & 0xff; return b >= 128 ? b - 256 : b; }
+    if (tc === "C") return oisU2(rec);
+    if (tc === "S") { const v = oisU2(rec); return v >= 0x8000 ? v - 0x10000 : v; }
+    if (tc === "I") return oisU4(rec) | 0;
+    if (tc === "J") { const x = oisU8(rec); return x >= 0x8000000000000000n ? x - 0x10000000000000000n : x; }
+    if (tc === "F") { const t = new DataView(new ArrayBuffer(4)); t.setUint32(0, oisU4(rec) >>> 0, false); return t.getFloat32(0, false); }
+    if (tc === "D") { const t = new DataView(new ArrayBuffer(8)); t.setBigUint64(0, oisU8(rec), false); return t.getFloat64(0, false); }
+    return 0;
+  }
+  // Top-level primitive reads consume TC_BLOCKDATA records first (real JVM
+  // ObjectOutputStream buffers primitive writes into block-data records);
+  // raw bytes are accepted as a fallback for our own older streams.
+  function oisPrimByte(rec) {
+    if (rec.primBuf && rec.primPos < rec.primBuf.length) return rec.primBuf[rec.primPos++];
+    const b = oisByte(rec);
+    if (b < 0) return -1;
+    if (b === 0x77) {
+      const n = oisByte(rec) & 0xff;
+      rec.primBuf = oisBytes(rec, n);
+      rec.primPos = 0;
+      return oisPrimByte(rec);
+    }
+    if (b === 0x7a) {
+      const n = oisU4(rec) >>> 0;
+      rec.primBuf = oisBytes(rec, n);
+      rec.primPos = 0;
+      return oisPrimByte(rec);
+    }
+    return b;
+  }
+  function oisReadPrimTop(rec, tc) {
+    const byte = () => oisPrimByte(rec);
+    const u2 = () => ((byte() & 0xff) << 8) | (byte() & 0xff);
+    const u4 = () => ((byte() & 0xff) * 0x1000000 + (byte() & 0xff) * 0x10000 + (byte() & 0xff) * 0x100 + (byte() & 0xff)) >>> 0;
+    const u8 = () => { let x = 0n; for (let i = 0; i < 8; i++) x = (x << 8n) | BigInt(byte() & 0xff); return x; };
+    if (tc === "Z") return byte() !== 0 ? 1 : 0;
+    if (tc === "B") { const b = byte() & 0xff; return b >= 128 ? b - 256 : b; }
+    if (tc === "C") return u2();
+    if (tc === "S") { const v = u2(); return v >= 0x8000 ? v - 0x10000 : v; }
+    if (tc === "I") return u4() | 0;
+    if (tc === "J") { const x = u8(); return x >= 0x8000000000000000n ? x - 0x10000000000000000n : x; }
+    if (tc === "F") { const t = new DataView(new ArrayBuffer(4)); t.setUint32(0, u4() >>> 0, false); return t.getFloat32(0, false); }
+    if (tc === "D") { const t = new DataView(new ArrayBuffer(8)); t.setBigUint64(0, u8(), false); return t.getFloat64(0, false); }
+    return 0;
+  }
+  function oisReadClassDesc(rec) {
+    const tc = oisByte(rec);
+    if (tc === 0x70) return null;
+    if (tc === 0x71) {
+      const h = oisU4(rec);
+      const d = rec.descs.get(h);
+      if (!d) { raiseExcMsg("java/io/StreamCorruptedException", "reference to invalid classdesc"); return { name: "", fields: [], super: null }; }
+      return d;
+    }
+    if (tc !== 0x72) {
+      raiseExcMsg("java/io/StreamCorruptedException", "invalid classdesc type code: " + tc.toString(16).toUpperCase());
+      return { name: "", fields: [], super: null };
+    }
+    const desc = { name: "", fields: [], super: null };
+    const handle = 0x7e0000 + rec.handlesArr.length;
+    rec.handlesArr.push(desc);
+    rec.descs.set(handle, desc);
+    const nlen = oisU2(rec);
+    desc.name = mutf8Decode(oisBytes(rec, nlen)).replace(/\./g, "/");
+    oisBytes(rec, 8);
+    oisByte(rec);
+    const fc = oisU2(rec);
+    for (let i = 0; i < fc; i++) {
+      const ftc = String.fromCharCode(oisByte(rec) & 0xff);
+      const flen = oisU2(rec);
+      const fname = mutf8Decode(oisBytes(rec, flen));
+      let ftype = null;
+      if (ftc === "L" || ftc === "[") {
+        const tp = oisReadValue(rec);
+        ftype = tp === 0 ? null : readString(tp);
+      }
+      desc.fields.push({ tc: ftc, name: fname, type: ftype });
+    }
+    let b = oisByte(rec);
+    while (b === 0x77) { const bl = oisByte(rec); oisBytes(rec, bl); b = oisByte(rec); }
+    if (b !== 0x78) raiseExcMsg("java/io/StreamCorruptedException", "unexpected block data in classdesc");
+    desc.super = oisReadClassDesc(rec);
+    return desc;
+  }
+  function serMetaFields(name) {
+    const chain = [];
+    let cur = name;
+    const guard = new Set();
+    while (cur && serialMeta[cur] && !guard.has(cur)) { guard.add(cur); chain.unshift(cur); cur = serialMeta[cur].super; }
+    const out = [];
+    for (const cn of chain) {
+      for (const f of serialMeta[cn].fields) {
+        if (!f.transient && f.name !== "serialVersionUID") out.push(f);
+      }
+    }
+    return out;
+  }
+  function oisReadObjectValue(rec) {
+    const desc = oisReadClassDesc(rec);
+    if (!desc || !desc.name) return 0;
+    const flat = [];
+    const collect = (d, depth) => { if (!d || depth > 100) return; collect(d.super, depth + 1); for (const f of d.fields) flat.push(f); };
+    collect(desc, 0);
+    const cidKnown = idByName.get(desc.name);
+    const meta = serialMeta[desc.name];
+    const size = meta ? meta.size : 16;
+    const inst = allocObj(cidKnown === undefined ? CID.OBJECT : cidKnown, size);
+    oisRegister(rec, inst);
+    const values = [];
+    for (const f of flat) {
+      if (f.tc === "L" || f.tc === "[") values.push(oisReadValue(rec));
+      else values.push(oisReadPrim(rec, f.tc));
+    }
+    if (rec.hitEof) { raiseExc("java/io/EOFException"); return inst; }
+    if (desc.name === "java/math/BigInteger") {
+      let signum = 0;
+      let magPtr = 0;
+      for (let i = 0; i < flat.length; i++) {
+        if (flat[i].name === "signum") signum = values[i] | 0;
+        else if (flat[i].name === "mag") magPtr = values[i];
+      }
+      let v = 0n;
+      if (magPtr !== 0) {
+        const limbs = readIntArray(magPtr);
+        for (const limb of limbs) v = (v << 32n) | BigInt(limb >>> 0);
+      }
+      if (signum < 0) v = -v;
+      HK.set(inst, { kind: "bigint", v: v });
+      return inst;
+    }
+    if (!meta || cidKnown === undefined) return inst;
+    const mflat = serMetaFields(desc.name);
+    const used = new Array(mflat.length).fill(false);
+    for (let i = 0; i < flat.length; i++) {
+      const sf = flat[i];
+      for (let j = 0; j < mflat.length; j++) {
+        if (used[j]) continue;
+        const mf = mflat[j];
+        if (mf.name !== sf.name) continue;
+        if (serFieldTc(mf.tc) !== sf.tc) continue;
+        used[j] = true;
+        if (sf.tc === "L" || sf.tc === "[") writeI32(inst + mf.off, values[i] | 0);
+        else serWritePrimToMem(inst, mf.off, sf.tc, values[i]);
+        break;
+      }
+    }
+    return inst;
+  }
+  function oisReadArray(rec) {
+    const desc = oisReadClassDesc(rec);
+    const len = oisU4(rec) >>> 0;
+    const arrName = desc && desc.name ? desc.name : "[Ljava.lang.Object;";
+    const elem = arrName.charAt(0) === "[" ? arrName.slice(1) : "";
+    const primTcMap = { B: 8, Z: 4, C: 5, F: 6, D: 7, S: 9, I: 10, J: 11 };
+    if (elem.length === 1 && Object.prototype.hasOwnProperty.call(primTcMap, elem)) {
+      const strideMap = { B: 1, Z: 1, C: 2, F: 4, D: 8, S: 2, I: 4, J: 8 };
+      const stride = strideMap[elem];
+      const p = alloc(12 + len * stride);
+      writeI32(p, CID.ARRAY); writeI32(p + 4, len); writeI32(p + 8, primTcMap[elem]);
+      oisRegister(rec, p);
+      for (let i = 0; i < len; i++) {
+        const v = oisReadPrim(rec, elem);
+        const base = p + 12 + i * stride;
+        if (elem === "Z" || elem === "B") dv().setInt8(base, v | 0);
+        else if (elem === "C" || elem === "S") dv().setInt16(base, v | 0, true);
+        else if (elem === "I") writeI32(base, v | 0);
+        else if (elem === "J") dv().setBigInt64(base, BigInt(v), true);
+        else if (elem === "F") dv().setFloat32(base, v, true);
+        else if (elem === "D") dv().setFloat64(base, v, true);
+      }
+      return p;
+    }
+    let elemCid = CID.OBJECT;
+    if (elem.charAt(0) === "[") elemCid = CID.ARRAY;
+    else if (elem.charAt(0) === "L") {
+      const internal = elem.slice(1, elem.length - 1);
+      const found = idByName.get(internal);
+      if (found !== undefined) elemCid = found;
+    }
+    const p2 = alloc(12 + len * 4);
+    writeI32(p2, CID.ARRAY); writeI32(p2 + 4, len); writeI32(p2 + 8, elemCid);
+    oisRegister(rec, p2);
+    for (let i = 0; i < len; i++) writeI32(p2 + 12 + i * 4, oisReadValue(rec) | 0);
+    return p2;
+  }
+  function oisReadValue(rec) {
+    const tc0 = oisByte(rec);
+    if (tc0 === 0x77 || tc0 === 0x7a) {
+      const n = tc0 === 0x77 ? (oisByte(rec) & 0xff) : (oisU4(rec) >>> 0);
+      rec.primBuf = oisBytes(rec, n);
+      rec.primPos = 0;
+      return oisReadValue(rec);
+    }
+    const tc = tc0;
+    if (tc === 0x70) return 0;
+    if (tc === 0x71) {
+      const h = oisU4(rec);
+      const idx = h - 0x7e0000;
+      if (idx < 0 || idx >= rec.handlesArr.length) { raiseExcMsg("java/io/StreamCorruptedException", "reference to invalid handle"); return 0; }
+      const v = rec.handlesArr[idx];
+      return typeof v === "number" ? v : 0;
+    }
+    if (tc === 0x74) {
+      const len = oisU2(rec);
+      const s = mutf8Decode(oisBytes(rec, len));
+      const p = allocStringFromJs(s);
+      oisRegister(rec, p);
+      return p;
+    }
+    if (tc === 0x7c) {
+      const len = Number(oisU8(rec));
+      const s = mutf8Decode(oisBytes(rec, len));
+      const p = allocStringFromJs(s);
+      oisRegister(rec, p);
+      return p;
+    }
+    if (tc === 0x73) return oisReadObjectValue(rec);
+    if (tc === 0x75) return oisReadArray(rec);
+    if (tc === 0x79) {
+      rec.handlesArr = [];
+      rec.descs = new Map();
+      return oisReadValue(rec);
+    }
+    if (tc === 0x77) { const bl = oisByte(rec); oisBytes(rec, bl); return oisReadValue(rec); }
+    if (tc === 0x76) { oisReadClassDesc(rec); return 0; }
+    if (tc === 0x7e) { oisReadClassDesc(rec); oisReadValue(rec); return 0; }
+    if (rec.hitEof) { raiseExc("java/io/EOFException"); return 0; }
+    raiseExcMsg("java/io/StreamCorruptedException", "invalid type code: " + (tc < 0 ? "-1" : tc.toString(16).toUpperCase()));
+    return 0;
+  }
+  // ---- BufferedImage methods ------------------------------------------------
+  function bufImgInit(recv, w, h, type) { biSetup(recv, w, h, type); }
+  function bufImgInitType(recv, w, h, type) { biSetup(recv, w, h, type); }
+  function bufImgInitCM(recv, w, h, type, cm) { biSetup(recv, w, h, type); }
+  function bufImgGetWidth(recv) { return biStateOf(recv).w; }
+  function bufImgGetHeight(recv) { return biStateOf(recv).h; }
+  function bufImgGetWidthObs(recv, obs) { return biStateOf(recv).w; }
+  function bufImgGetHeightObs(recv, obs) { return biStateOf(recv).h; }
+  function bufImgGetType(recv) { return biStateOf(recv).type; }
+  function bufImgGetRGB(recv, x, y) {
+    const s = biStateOf(recv);
+    const i = biIndex(s, x | 0, y | 0);
+    return i < 0 ? 0 : s.px[i] | 0;
+  }
+  function bufImgSetRGB(recv, x, y, rgb) {
+    const s = biStateOf(recv);
+    const i = biIndex(s, x | 0, y | 0);
+    if (i >= 0) s.px[i] = rgb | 0;
+  }
+  function bufImgGetRGBArr(recv, x, y, w, h, arr, off) {
+    const s = biStateOf(recv);
+    const pixels = readIntArray(arr);
+    for (let row = 0; row < (h | 0); row++) {
+      for (let col = 0; col < (w | 0); col++) {
+        const i = biIndex(s, (x | 0) + col, (y | 0) + row);
+        const dst = (off | 0) + row * (w | 0) + col;
+        if (dst >= 0 && dst < pixels.length) pixels[dst] = i < 0 ? 0 : s.px[i] | 0;
+      }
+    }
+    for (let i = 0; i < pixels.length; i++) writeI32(arr + 12 + i * 4, pixels[i] | 0);
+    return arr;
+  }
+  function bufImgSetRGBArr(recv, x, y, w, h, arr, off) {
+    const s = biStateOf(recv);
+    const pixels = readIntArray(arr);
+    for (let row = 0; row < (h | 0); row++) {
+      for (let col = 0; col < (w | 0); col++) {
+        const src = (off | 0) + row * (w | 0) + col;
+        const i = biIndex(s, (x | 0) + col, (y | 0) + row);
+        if (i >= 0 && src >= 0 && src < pixels.length) s.px[i] = pixels[src] | 0;
+      }
+    }
+  }
+  function bufImgGetGraphics(recv) { return gfxNew(recv); }
+  function bufImgGetRaster(recv) { return allocShell("java/awt/image/WritableRaster", CID.OBJECT); }
+  function bufImgGetColorModel(recv) { return allocShell("java/awt/image/ColorModel", CID.OBJECT); }
+  function bufImgGetData(recv) { return allocShell("java/awt/image/WritableRaster", CID.OBJECT); }
+  function bufImgGetDataRect(recv, r) { return allocShell("java/awt/image/WritableRaster", CID.OBJECT); }
+  function bufImgFlush(recv) { return; }
+  function bufImgGetSource(recv) { return allocShell("java/awt/image/ImageProducer", CID.OBJECT); }
+  function bufImgGetPropNames(recv) { return 0; }
+  function bufImgGetProp(recv, name, obs) { return 0; }
+  function bufImgIsAlphaPremult(recv) { const t = biStateOf(recv).type; return t === 3 || t === 7 ? 1 : 0; }
+  function bufImgScale(recv, w, h, hints, obs) { return recv; }
+  function bufImgPrepare(recv, obs) { return 1; }
+  // ---- Canvas / Component / Container methods -------------------------------
+  function canvasGetGraphics(recv) { return gfxNew(0); }
+  function canvasPaint(recv, g) { return; }
+  function compGetWidth(recv) { return compStateOf(recv).w; }
+  function compGetHeight(recv) { return compStateOf(recv).h; }
+  function compGetSize(recv) { const s = compStateOf(recv); return allocDimension(s.w, s.h); }
+  function compGetPreferredSize(recv) { const s = compStateOf(recv); return allocDimension(s.w, s.h); }
+  function compGetMinimumSize(recv) { const s = compStateOf(recv); return allocDimension(s.w, s.h); }
+  function compGetLocation(recv) { const s = compStateOf(recv); return allocPoint(s.x, s.y); }
+  function compGetBackground(recv) { return compStateOf(recv).bg; }
+  function compGetForeground(recv) { return compStateOf(recv).fg; }
+  function compSetSizeWH(recv, w, h) { const s = compStateOf(recv); s.w = w | 0; s.h = h | 0; }
+  function compSetSizeDim(recv, d) { const s = compStateOf(recv); if (d !== 0) { s.w = readI32(d + 8); s.h = readI32(d + 12); } }
+  function compSetLocationXY(recv, x, y) { const s = compStateOf(recv); s.x = x | 0; s.y = y | 0; }
+  function compSetLocationPt(recv, p) { const s = compStateOf(recv); if (p !== 0) { s.x = readI32(p + 8); s.y = readI32(p + 12); } }
+  function compSetBoundsXYWH(recv, x, y, w, h) { const s = compStateOf(recv); s.x = x | 0; s.y = y | 0; s.w = w | 0; s.h = h | 0; }
+  function compSetBoundsRect(recv, r) {
+    const s = compStateOf(recv);
+    if (r !== 0) { s.x = readI32(r + 8); s.y = readI32(r + 12); s.w = readI32(r + 16); s.h = readI32(r + 20); }
+  }
+  function compGetX(recv) { return compStateOf(recv).x; }
+  function compGetY(recv) { return compStateOf(recv).y; }
+  function compSetBackground(recv, c) { compStateOf(recv).bg = c | 0; }
+  function compSetForeground(recv, c) { compStateOf(recv).fg = c | 0; }
+  function compSetVisible(recv, v) { compStateOf(recv).visible = v !== 0; }
+  function compIsVisible(recv) { return compStateOf(recv).visible ? 1 : 0; }
+  function compIsShowing(recv) {
+    let cur = recv;
+    let guard = 0;
+    while (cur !== 0 && guard++ < 1000) {
+      const s = compStateOf(cur);
+      if (!s.visible) return 0;
+      cur = s.parent;
+    }
+    return compStateOf(recv).visible ? 1 : 0;
+  }
+  function compGetBounds(recv) { const s = compStateOf(recv); return allocRectangle(s.x, s.y, s.w, s.h); }
+  function compGetParent(recv) { return compStateOf(recv).parent; }
+  function compGetGraphicsConfiguration(recv) { return allocShell("java/awt/GraphicsConfiguration", 80); }
+  function compRepaint(recv) { return; }
+  function compRepaintJ(recv, t) { return; }
+  function compRepaintJArgs(recv, t, x, y, w, h) { return; }
+  function compRepaintArgs(recv, x, y, w, h) { return; }
+  function compRepaintRect(recv, r) { return; }
+  function compValidate(recv) { return; }
+  function compInvalidate(recv) { return; }
+  function compRequestFocus(recv) { return; }
+  function compRequestFocusW(recv) { return 1; }
+  function compGetName(recv) { return allocStringFromJs(compStateOf(recv).name); }
+  function compSetName(recv, n) { compStateOf(recv).name = n === 0 ? null : readString(n); }
+  function compIsEnabled(recv) { return compStateOf(recv).enabled ? 1 : 0; }
+  function compSetEnabled(recv, v) { compStateOf(recv).enabled = v !== 0; }
+  function compIsFocusable(recv) { return compStateOf(recv).focusable ? 1 : 0; }
+  function compSetFocusable(recv, v) { compStateOf(recv).focusable = v !== 0; }
+  function compGetFont(recv) { return compStateOf(recv).font; }
+  function compSetFont(recv, f) { compStateOf(recv).font = f | 0; }
+  function compGetTreeLock(recv) { const s = compStateOf(recv); if (!s.treelock) s.treelock = allocShell("java/lang/Object", CID.OBJECT); return s.treelock; }
+  function compGetToolkit(recv) { return allocShell("java/awt/Toolkit", CID.OBJECT); }
+  function compGetComponentOrientation(recv) { return allocShell("java/awt/Component$Orientation", CID.OBJECT); }
+  function compGetInsets(recv) { return allocInsets(0, 0, 0, 0); }
+  function compToString(recv) {
+    const cid = readI32(recv);
+    const name = classNames[cid];
+    const label = name ? name.replace(/\//g, ".") : "java.lang.Object";
+    return allocStringFromJs(label + "[x=" + compStateOf(recv).x + ",y=" + compStateOf(recv).y + ",width=" + compStateOf(recv).w + ",height=" + compStateOf(recv).h + "]@" + (recv >>> 0).toString(16));
+  }
+  function contAdd(recv, c) {
+    const s = compStateOf(recv);
+    if (c !== 0) { s.children.push(c); compStateOf(c).parent = recv; }
+    return c;
+  }
+  function contAddIdx(recv, c, idx) {
+    const s = compStateOf(recv);
+    if (c !== 0) {
+      let i = idx | 0;
+      if (i < 0) i = 0;
+      if (i > s.children.length) i = s.children.length;
+      s.children.splice(i, 0, c);
+      compStateOf(c).parent = recv;
+    }
+    return c;
+  }
+  function contAddConstr(recv, a, b) {
+    const child = a !== 0 && readI32(a) === CID.STRING ? b : a;
+    return contAdd(recv, child);
+  }
+  function contRemove(recv, c) {
+    const s = compStateOf(recv);
+    const i = s.children.indexOf(c);
+    if (i >= 0) { s.children.splice(i, 1); if (c !== 0) compStateOf(c).parent = 0; }
+  }
+  function contRemoveAll(recv) {
+    const s = compStateOf(recv);
+    for (const c of s.children) if (c !== 0) compStateOf(c).parent = 0;
+    s.children = [];
+  }
+  function contGetComponentCount(recv) { return compStateOf(recv).children.length; }
+  function contGetComponent(recv, i) {
+    const s = compStateOf(recv);
+    if ((i | 0) < 0 || (i | 0) >= s.children.length) { raiseExc("java/lang/ArrayIndexOutOfBoundsException"); return 0; }
+    return s.children[i | 0];
+  }
+  function contGetComponents(recv) { return allocRefArray(compStateOf(recv).children.slice()); }
+  function contDoLayout(recv) { return; }
+  function contGetLayout(recv) { return compStateOf(recv).layout; }
+  function contSetLayout(recv, m) { compStateOf(recv).layout = m | 0; }
+  function contIsAncestorOf(recv, c) {
+    let cur = c;
+    let guard = 0;
+    while (cur !== 0 && guard++ < 1000) {
+      cur = compStateOf(cur).parent;
+      if (cur === recv) return 1;
+    }
+    return 0;
+  }
+  // ---- Graphics methods -------------------------------------------------------
+  function gfxDrawLine(recv, x0, y0, x1, y1) { const s = gfxStateOf(recv); gfxLineImpl(s, x0 | 0, y0 | 0, x1 | 0, y1 | 0, s.argb); }
+  function gfxDrawRect(recv, x, y, w, h) { const s = gfxStateOf(recv); gfxRectImpl(s, x, y, w, h, s.argb); }
+  function gfxFillRect(recv, x, y, w, h) { const s = gfxStateOf(recv); gfxFillRectImpl(s, x, y, w, h, s.argb); }
+  function gfxClearRect(recv, x, y, w, h) { const s = gfxStateOf(recv); gfxFillRectImpl(s, x, y, w, h, 0); }
+  function gfxDrawOval(recv, x, y, w, h) { const s = gfxStateOf(recv); gfxOvalImpl(s, x, y, w, h, s.argb); }
+  function gfxFillOval(recv, x, y, w, h) { const s = gfxStateOf(recv); gfxOvalFillImpl(s, x, y, w, h, s.argb); }
+  function gfxDrawArc(recv, x, y, w, h, start, extent) { const s = gfxStateOf(recv); gfxArcImpl(s, x, y, w, h, start, extent, s.argb, false); }
+  function gfxFillArc(recv, x, y, w, h, start, extent) { const s = gfxStateOf(recv); gfxArcImpl(s, x, y, w, h, start, extent, s.argb, true); }
+  function gfxDrawString(recv, str, x, y) { return; }
+  function gfxDrawStringF(recv, str, x, y) { return; }
+  function gfxFillPolygon(recv, xs, ys, n) {
+    const s = gfxStateOf(recv);
+    const xa = readIntArray(xs), ya = readIntArray(ys);
+    const pts = [];
+    for (let i = 0; i < Math.min(n | 0, xa.length, ya.length); i++) pts.push([xa[i], ya[i]]);
+    gfxPolygonImpl(s, pts, s.argb, true);
+  }
+  function gfxDrawPolygon(recv, xs, ys, n) {
+    const s = gfxStateOf(recv);
+    const xa = readIntArray(xs), ya = readIntArray(ys);
+    const pts = [];
+    for (let i = 0; i < Math.min(n | 0, xa.length, ya.length); i++) pts.push([xa[i], ya[i]]);
+    gfxPolygonImpl(s, pts, s.argb, false);
+  }
+  function gfxDrawPolygonObj(recv, p) { return; }
+  function gfxFillPolygonObj(recv, p) { return; }
+  function gfxCopyArea(recv, x, y, w, h, dx, dy) {
+    const s = gfxStateOf(recv);
+    if (!s.img) return;
+    const bs = HK.get(s.img);
+    if (!bs || bs.kind !== "bufimg") return;
+    const cw = w | 0, ch = h | 0;
+    const tmp = [];
+    for (let yy = 0; yy < ch; yy++) { tmp.push([]); for (let xx = 0; xx < cw; xx++) { const sx = (x | 0) + xx, sy = (y | 0) + yy; tmp[yy].push(sx >= 0 && sy >= 0 && sx < bs.w && sy < bs.h ? bs.px[sy * bs.w + sx] | 0 : 0); } }
+    for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) gfxPlot(s, (x | 0) + xx + (dx | 0), (y | 0) + yy + (dy | 0), tmp[yy][xx]);
+  }
+  function gfxSetColor(recv, c) {
+    const s = gfxStateOf(recv);
+    if (c === 0) { raiseExc("java/lang/NullPointerException"); return; }
+    s.colorPtr = c;
+    s.argb = readI32(c + 8) | 0;
+    s.xor = 0;
+  }
+  function gfxGetColor(recv) {
+    const s = gfxStateOf(recv);
+    if (!s.colorPtr) s.colorPtr = allocColor(s.argb);
+    return s.colorPtr;
+  }
+  function gfxSetPaintMode(recv) { gfxStateOf(recv).xor = 0; }
+  function gfxSetXORMode(recv, c) { const s = gfxStateOf(recv); s.xor = c === 0 ? 0 : readI32(c + 8) | 0; }
+  function gfxSetFont(recv, f) { gfxStateOf(recv).font = f | 0; }
+  function gfxGetFont(recv) { const s = gfxStateOf(recv); if (!s.font) s.font = allocShell("java/awt/Font", CID.OBJECT); return s.font; }
+  function gfxGetClipBounds(recv) {
+    const s = gfxStateOf(recv);
+    if (s.clip) return allocRectangle(s.clip.x, s.clip.y, s.clip.w, s.clip.h);
+    const bs = s.img ? HK.get(s.img) : null;
+    if (bs && bs.kind === "bufimg") return allocRectangle(0, 0, bs.w, bs.h);
+    return allocRectangle(0, 0, 0, 0);
+  }
+  function gfxGetClip(recv) { return gfxGetClipBounds(recv); }
+  function gfxClipIntersect(s, x, y, w, h) {
+    const r = { x: x | 0, y: y | 0, w: w | 0, h: h | 0 };
+    if (!s.clip) { s.clip = r; return; }
+    const x0 = Math.max(s.clip.x, r.x), y0 = Math.max(s.clip.y, r.y);
+    const x1 = Math.min(s.clip.x + s.clip.w, r.x + r.w), y1 = Math.min(s.clip.y + s.clip.h, r.y + r.h);
+    s.clip = { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+  }
+  function gfxClipRect(recv, x, y, w, h) { gfxClipIntersect(gfxStateOf(recv), x, y, w, h); }
+  function gfxSetClipXYWH(recv, x, y, w, h) { gfxStateOf(recv).clip = { x: x | 0, y: y | 0, w: w | 0, h: h | 0 }; }
+  function gfxSetClipShape(recv, shape) { gfxStateOf(recv).clip = null; }
+  function gfxTranslate(recv, x, y) { const s = gfxStateOf(recv); s.tx += x | 0; s.ty += y | 0; }
+  function gfxCreate(recv) {
+    const s = gfxStateOf(recv);
+    const p = gfxNew(s.img);
+    const ns = gfxStateOf(p);
+    ns.argb = s.argb; ns.colorPtr = s.colorPtr; ns.xor = s.xor; ns.font = s.font;
+    ns.clip = s.clip ? { x: s.clip.x, y: s.clip.y, w: s.clip.w, h: s.clip.h } : null;
+    ns.tx = s.tx; ns.ty = s.ty;
+    return p;
+  }
+  function gfxCreateXYWH(recv, x, y, w, h) {
+    const p = gfxCreate(recv);
+    gfxClipIntersect(gfxStateOf(p), x, y, w, h);
+    return p;
+  }
+  function gfxDispose(recv) { return; }
+  function gfxFinalize(recv) { return; }
+  function gfxGetTransform(recv) { const s = gfxStateOf(recv); return s.xform ? s.xform : allocShell("java/awt/geom/AffineTransform", 96); }
+  function gfxSetTransform(recv, t) { gfxStateOf(recv).xform = t | 0; }
+  function gfxGetStroke(recv) { return gfxStateOf(recv).stroke; }
+  function gfxSetStroke(recv, st) { gfxStateOf(recv).stroke = st | 0; }
+  function gfxSetRenderingHint(recv, k, v) { gfxStateOf(recv).hints.set(k, v); }
+  function gfxGetRenderingHint(recv, k) { const v = gfxStateOf(recv).hints.get(k); return v === undefined ? 0 : v; }
+  function gfxDrawImage5(recv, img, x, y, obs) { return gfxDrawImageImpl(recv, img, [x, y, obs]); }
+  function gfxDrawImage6(recv, img, x, y, c, obs) { return gfxDrawImageImpl(recv, img, [x, y, c, obs]); }
+  function gfxDrawImage7(recv, img, x, y, w, h, obs) { return gfxDrawImageImpl(recv, img, [x, y, w, h, obs]); }
+  function gfxDrawImage8(recv, img, x, y, w, h, c, obs) { return gfxDrawImageImpl(recv, img, [x, y, w, h, c, obs]); }
+  function gfxDrawImage9(recv, img, a, b, c, d, e, f, obs) { return gfxDrawImageImpl(recv, img, [a, b, c, d, e, f, obs]); }
+  function gfxDrawImage10(recv, img, a, b, c, d, e, f, g, obs) { return gfxDrawImageImpl(recv, img, [a, b, c, d, e, f, g, obs]); }
+  function gfxDrawImage11(recv, img, a, b, c, d, e, f, g, h, obs) { return gfxDrawImageImpl(recv, img, [a, b, c, d, e, f, g, h, obs]); }
+  function gfxDrawImage12(recv, img, a, b, c, d, e, f, g, h, col, obs) { return gfxDrawImageImpl(recv, img, [a, b, c, d, e, f, g, h, col, obs]); }
+  function gfxDrawImageObs(recv, img, x, y, obs) { return gfxDrawImageImpl(recv, img, [x, y, obs]); }
+  function gfxDrawRenderedImage(recv, img, t) { return; }
+  function gfxDrawRenderedImageObs(recv, img, t, obs) { return img !== 0 && readI32(img) === cidOf("java/awt/image/BufferedImage", 78) ? 1 : 0; }
+  function gfxRotate(recv, a) { return; }
+  function gfxRotateXY(recv, a, x, y) { return; }
+  function gfxScale(recv, x, y) { return; }
+  function gfxShear(recv, x, y) { return; }
+  function gfxTransform(recv, t) { const s = gfxStateOf(recv); if (t !== 0) s.xform = t; }
+  function gfxSetComposite(recv, c) { return; }
+  function gfxSetPaint(recv, p) { return; }
+  function gfxFillShape(recv, sh) { return; }
+  function gfxDrawShape(recv, sh) { return; }
+  // ---- MouseInfo / PointerInfo / Robot methods ------------------------------
+  function mouseInfoGetPtrInfo() { return ptrInfoNew(allocPoint(0, 0), 0); }
+  function mouseInfoGetNumButtons() { return 1; }
+  function mouseInfoGetNumberOfButtons() { return 1; }
+  function ptrInfoInit(recv, pt, dev) { writeI32(recv + 8, pt | 0); writeI32(recv + 12, dev | 0); }
+  function ptrInfoGetPoint(recv) { const p = readI32(recv + 8); return p === 0 ? allocPoint(0, 0) : p; }
+  function ptrInfoGetDeviceNumber(recv) { return readI32(recv + 12); }
+  function robotInit(recv) { robotStateOf(recv); }
+  function robotInitGC(recv, gc) { robotStateOf(recv); }
+  function robotCreateScreenCapture(recv, r) {
+    const f = r === 0 ? [0, 0, 0, 0] : rectFields(r);
+    return biNewImage(Math.max(1, f[2] | 0), Math.max(1, f[3] | 0), 2);
+  }
+  function robotGetPixelColor(recv, x, y) { return allocColor(0xff000000); }
+  function robotMouseMove(recv, x, y) { return; }
+  function robotMousePress(recv, b) { return; }
+  function robotMouseRelease(recv, b) { return; }
+  function robotMouseWheel(recv, n) { return; }
+  function robotKeyPress(recv, c) { return; }
+  function robotKeyRelease(recv, c) { return; }
+  function robotDelay(recv, ms) { return; }
+  function robotIsAutoDelay(recv) { return robotStateOf(recv).autoDelay > 0 ? 1 : 0; }
+  function robotSetAutoDelay(recv, ms) { robotStateOf(recv).autoDelay = ms | 0; }
+  function robotSetAutoWaitForIdle(recv, v) { robotStateOf(recv).autoWait = v !== 0; }
+  function robotWaitForIdle(recv) { return; }
+  function robotGetAutoDelay(recv) { return robotStateOf(recv).autoDelay; }
+  function robotGetAutoWaitForIdle(recv) { return robotStateOf(recv).autoWait ? 1 : 0; }
+  // ---- JOptionPane methods --------------------------------------------------
+  function optPaneInit(recv) { optPaneStateOf(recv); }
+  function optPaneInitMsg(recv, m) { optPaneStateOf(recv).message = m | 0; }
+  function optPaneInitMsgType(recv, m, t) { const s = optPaneStateOf(recv); s.message = m | 0; s.messageType = t | 0; }
+  function optPaneInitMsgTypeT(recv, m, title, t) { const s = optPaneStateOf(recv); s.message = m | 0; s.messageType = t | 0; }
+  function optPaneInitFull(recv, m, title, t1, t2, icon, opts) {
+    const s = optPaneStateOf(recv);
+    s.message = m | 0; s.messageType = t1 | 0; s.optionType = t2 | 0; s.options = opts | 0;
+  }
+  function optPaneShowMsg(parent, m) { return; }
+  function optPaneShowMsg4(parent, m, title, t) { return; }
+  function optPaneShowMsgIcon(parent, m, title, t, icon) { return; }
+  function optPaneShowMsgOpt(parent, m, title, t, opts, init) { return; }
+  function optPaneShowConfirm(parent, m) { return 0; }
+  function optPaneShowConfirmIO(parent, m, title, t) { return 0; }
+  function optPaneShowConfirmIOOpt(parent, m, title, t, ot) { return 0; }
+  function optPaneShowConfirmIOOptT(parent, m, title, t, ot, opts) { return 0; }
+  function optPaneShowInput(parent, m) { return allocStringFromJs(""); }
+  function optPaneShowInputSel(parent, m, x) { return allocStringFromJs(""); }
+  function optPaneShowInput4(parent, m, title, t) { return allocStringFromJs(""); }
+  function optPaneShowInputOpt(parent, m, opts, title, t) { return allocStringFromJs(""); }
+  function optPaneShowInputOptObj(parent, m, opts, title, t, init) { return allocStringFromJs(""); }
+  function optPaneShowOption(parent, m, title, t1, t2, icon, opts, init) { return 0; }
+  function optPaneCreateDialog(parent, title) { return allocShell("javax/swing/JDialog", CID.OBJECT); }
+  function optPaneCreateDialogT(parent, title, x, y) { return allocShell("javax/swing/JDialog", CID.OBJECT); }
+  function optPaneGetValue(recv) { return optPaneStateOf(recv).value; }
+  function optPaneGetOptions(recv) { return optPaneStateOf(recv).options; }
+  function optPaneGetInitialValue(recv) { return optPaneStateOf(recv).initial; }
+  function optPaneSetValue(recv, v) { optPaneStateOf(recv).value = v | 0; }
+  function optPaneSetOptions(recv, o) { optPaneStateOf(recv).options = o | 0; }
+  function optPaneSetInitialValue(recv, v) { optPaneStateOf(recv).initial = v | 0; }
+  function optPaneGetMessage(recv) { return optPaneStateOf(recv).message; }
+  function optPaneSetMessage(recv, m) { optPaneStateOf(recv).message = m | 0; }
+  function optPaneGetMessageType(recv) { return optPaneStateOf(recv).messageType; }
+  function optPaneSetMessageType(recv, t) { optPaneStateOf(recv).messageType = t | 0; }
+  function optPaneGetOptionType(recv) { return optPaneStateOf(recv).optionType; }
+  function optPaneSetOptionType(recv, t) { optPaneStateOf(recv).optionType = t | 0; }
+  // ---- UIManager methods ------------------------------------------------------
+  function uiMgrGet(k) { return uiMgrStored(k); }
+  function uiMgrGet2(k, loc) { return uiMgrStored(k); }
+  function uiMgrGetBoolean(k) { return uiMgrUnboxBool(uiMgrStored(k)); }
+  function uiMgrGetBoolean2(k, loc) { return uiMgrUnboxBool(uiMgrStored(k)); }
+  function uiMgrGetInt(k) { return uiMgrUnboxI32(uiMgrStored(k)); }
+  function uiMgrGetInt2(k, loc) { return uiMgrUnboxI32(uiMgrStored(k)); }
+  function uiMgrGetString(k) { return uiMgrStored(k); }
+  function uiMgrGetString2(k, loc) { return uiMgrStored(k); }
+  function uiMgrGetColor(k) { return uiMgrStored(k); }
+  function uiMgrGetColor2(k, loc) { return uiMgrStored(k); }
+  function uiMgrGetFont(k) { return uiMgrStored(k); }
+  function uiMgrGetFont2(k, loc) { return uiMgrStored(k); }
+  function uiMgrGetIcon(k) { return uiMgrStored(k); }
+  function uiMgrGetIcon2(k, loc) { return uiMgrStored(k); }
+  function uiMgrGetBorder(k) { return uiMgrStored(k); }
+  function uiMgrGetBorder2(k, loc) { return uiMgrStored(k); }
+  function uiMgrPut(k, v) {
+    const key = uiMgrKey(k);
+    const prev = uiMgrValues.get(key);
+    if (v === 0) uiMgrValues.delete(key);
+    else uiMgrValues.set(key, v);
+    return prev === undefined ? 0 : prev;
+  }
+  function uiMgrGetDefaults() {
+    if (!uiDefaultsObj) uiDefaultsObj = allocShell("javax/swing/UIDefaults", CID.OBJECT);
+    return uiDefaultsObj;
+  }
+  function uiMgrGetInstalledLookAndFeels() { return allocRefArray(uiMgrLafInfos().slice()); }
+  function uiMgrGetLookAndFeel() {
+    if (!uiLafObj) uiLafObj = allocShell("javax/swing/LookAndFeel", CID.OBJECT);
+    return uiLafObj;
+  }
+  function uiMgrSetLookAndFeelS(n) { return; }
+  function uiMgrSetLookAndFeelC(f) { return; }
+  function uiMgrGetSystemLookAndFeelClassName() { return allocStringFromJs("javax.swing.plaf.metal.MetalLookAndFeel"); }
+  function uiMgrGetCrossPlatformLookAndFeelClassName() { return allocStringFromJs("javax.swing.plaf.metal.MetalLookAndFeel"); }
+  function lafInfoGetName(recv) { const s = HK.get(recv); return allocStringFromJs(s && s.kind === "lafinfo" ? s.name : ""); }
+  function lafInfoGetClassName(recv) { const s = HK.get(recv); return allocStringFromJs(s && s.kind === "lafinfo" ? s.cls : ""); }
+  // ---- BorderLayout methods (fields hgap@+8, vgap@+12 in guest memory) -------
+  function borderLayoutInit(recv, h, v) { writeI32(recv + 8, h | 0); writeI32(recv + 12, v | 0); }
+  function borderLayoutInit0(recv) { writeI32(recv + 8, 0); writeI32(recv + 12, 0); }
+  function borderLayoutGetHgap(recv) { return readI32(recv + 8); }
+  function borderLayoutGetVgap(recv) { return readI32(recv + 12); }
+  function borderLayoutSetHgap(recv, h) { writeI32(recv + 8, h | 0); }
+  function borderLayoutSetVgap(recv, v) { writeI32(recv + 12, v | 0); }
+  function borderLayoutToString(recv) { return allocStringFromJs("java.awt.BorderLayout[hgap=" + readI32(recv + 8) + ",vgap=" + readI32(recv + 12) + "]"); }
+  function blAdd(recv, c, constraint) {
+    const s = st(recv, () => ({ kind: "borderlayout", cons: new Map() }));
+    if (!s.cons) s.cons = new Map();
+    s.cons.set(c, constraint);
+  }
+  function blMinSize(recv, cont) { return allocDimension(0, 0); }
+  function blPrefSize(recv, cont) { return allocDimension(0, 0); }
+  // ---- JFileChooser methods ---------------------------------------------------
+  function chooserInit(recv) { chooserStateOf(recv); }
+  function chooserInitPath(recv, p) {
+    const s = chooserStateOf(recv);
+    if (p !== 0) s.currentDir = fileAlloc(vfsAbs(readString(p)), readString(p));
+  }
+  function chooserInitFile(recv, f) { if (f !== 0) chooserStateOf(recv).currentDir = f; }
+  function chooserInitView(recv, v) { chooserStateOf(recv).view = v | 0; }
+  function chooserShowOpenDialog(recv, parent) { return 0; }
+  function chooserShowSaveDialog(recv, parent) { return 0; }
+  function chooserShowDialog(recv, parent, title) { return 0; }
+  function chooserGetSelectedFile(recv) {
+    const s = chooserStateOf(recv);
+    return s.selectedFile | 0;
+  }
+  function chooserSetSelectedFile(recv, f) { chooserStateOf(recv).selectedFile = f | 0; }
+  function chooserGetSelectedFiles(recv) { return allocRefArray([chooserGetSelectedFile(recv)]); }
+  function chooserSetSelectedFiles(recv, arr) {
+    const s = chooserStateOf(recv);
+    if (arr === 0 || readI32(arr + 4) === 0) { s.selectedFile = 0; return; }
+    s.selectedFile = readI32(arr + 12);
+  }
+  function chooserGetCurrentDirectory(recv) {
+    const s = chooserStateOf(recv);
+    if (!s.currentDir) s.currentDir = chooserDefaultDir();
+    return s.currentDir;
+  }
+  function chooserSetCurrentDirectory(recv, f) { chooserStateOf(recv).currentDir = f | 0; }
+  function chooserGetFileFilter(recv) { return chooserStateOf(recv).filter; }
+  function chooserSetFileFilter(recv, f) { chooserStateOf(recv).filter = f | 0; }
+  function chooserGetFileSelectionMode(recv) { return chooserStateOf(recv).mode; }
+  function chooserSetFileSelectionMode(recv, m) { chooserStateOf(recv).mode = m | 0; }
+  function chooserIsMultiSelectionEnabled(recv) { return chooserStateOf(recv).multi ? 1 : 0; }
+  function chooserSetMultiSelectionEnabled(recv, v) { chooserStateOf(recv).multi = v !== 0; }
+  function chooserGetDialogTitle(recv) { return allocStringFromJs(chooserStateOf(recv).title); }
+  function chooserSetDialogTitle(recv, t) { chooserStateOf(recv).title = t === 0 ? "" : readString(t); }
+  function chooserGetDialogType(recv) { return chooserStateOf(recv).dialogType; }
+  function chooserSetDialogType(recv, t) { chooserStateOf(recv).dialogType = t | 0; }
+  function chooserApproveSelection(recv) { return; }
+  function chooserCancelSelection(recv) { return; }
+  function chooserRescanCurrentDirectory(recv) { return; }
+  function chooserSetFileView(recv, v) { chooserStateOf(recv).view = v | 0; }
+  function chooserGetFileView(recv) { return chooserStateOf(recv).view; }
+  function chooserEnsuredSelectedFileIsValid(recv) { return 1; }
+  function chooserGetAccessory(recv) { return chooserStateOf(recv).accessory; }
+  function chooserSetAccessory(recv, a) { chooserStateOf(recv).accessory = a | 0; }
+  function chooserGetUI(recv) { return 0; }
+  function chooserGetUIClassID(recv) { return allocStringFromJs("FileChooserUI"); }
+  function chooserGetAcceptAll(recv) { return fnfMake(0, allocStringFromJs("All Files")); }
+  // ---- FileNameExtensionFilter methods -----------------------------------------
+  function fnFilterInit(recv, exts) {
+    const s = fnfStateOf(recv);
+    const raw = readStringArray(exts);
+    s.exts = [];
+    for (const e of raw) if (e !== null) s.exts.push(String(e).toLowerCase());
+    s.desc = fnfDefaultDesc(s.exts);
+  }
+  function fnFilterInitDesc(recv, desc, exts) {
+    const s = fnfStateOf(recv);
+    const raw = readStringArray(exts);
+    s.exts = [];
+    for (const e of raw) if (e !== null) s.exts.push(String(e).toLowerCase());
+    s.desc = desc === 0 ? fnfDefaultDesc(s.exts) : readString(desc);
+  }
+  function fnFilterAccept(recv, f) {
+    const s = fnfStateOf(recv);
+    if (f === 0) return 0;
+    const rec = fileRecOf(f);
+    if (vfsDirs.has(rec.path)) return 1;
+    if (!s.exts || s.exts.length === 0) return 1;
+    const name = dispBase(fileDisp(f));
+    const dot = name.lastIndexOf(".");
+    if (dot < 0) return 0;
+    const ext = name.slice(dot + 1).toLowerCase();
+    return s.exts.indexOf(ext) >= 0 ? 1 : 0;
+  }
+  function fnFilterGetDescription(recv) { return allocStringFromJs(fnfStateOf(recv).desc); }
+  function fnFilterGetExtensions(recv) { return allocStringArrayFromJs(fnfStateOf(recv).exts.slice()); }
+  function fnFilterSetExtensions(recv, exts) {
+    const s = fnfStateOf(recv);
+    const raw = readStringArray(exts);
+    s.exts = [];
+    for (const e of raw) if (e !== null) s.exts.push(String(e).toLowerCase());
+  }
+  function fnFilterSetDescription(recv, d) { fnfStateOf(recv).desc = d === 0 ? "" : readString(d); }
+  // ---- SwingUtilities methods ---------------------------------------------------
+  function swingIsEventDispatchThread() { return 1; }
+  function swingValueOfBool(v) { return allocStringFromJs(v !== 0 ? "true" : "false"); }
+  function swingConvertPointXY(comp, x, y, sin) { return allocPoint(x | 0, y | 0); }
+  function swingIdentityPoint1st(a, b) { return a; }
+  function swingIdentityPoint2nd(a, b) { return b; }
+  function swingGetWindowAncestor(c) { return 0; }
+  // ---- Color methods (value@+8 in guest memory) --------------------------------
+  function colorInit(recv, rgb) { writeI32(recv + 8, ((0xff000000 | (rgb & 0xffffff)) | 0)); }
+  function colorInitRGB(recv, r, g, b) {
+    const rr = colorComp255(r, String(r | 0)), gg = colorComp255(g, String(g | 0)), bb = colorComp255(b, String(b | 0));
+    writeI32(recv + 8, (0xff000000 | (rr << 16) | (gg << 8) | bb) | 0);
+  }
+  function colorInitRGBA(recv, r, g, b, a) {
+    const rr = colorComp255(r, String(r | 0)), gg = colorComp255(g, String(g | 0)), bb = colorComp255(b, String(b | 0)), aa = colorComp255(a, String(a | 0));
+    writeI32(recv + 8, ((aa << 24) | (rr << 16) | (gg << 8) | bb) | 0);
+  }
+  function colorInitF(recv, r, g, b) {
+    writeI32(recv + 8, (0xff000000 | (cf255(r) << 16) | (cf255(g) << 8) | cf255(b)) | 0);
+  }
+  function colorInitF4(recv, r, g, b, a) {
+    writeI32(recv + 8, ((cf255(a) << 24) | (cf255(r) << 16) | (cf255(g) << 8) | cf255(b)) | 0);
+  }
+  function colorInitHSB4(recv, h, s, b, a) {
+    const v = hsbToRgb(h, s, b);
+    const aa = colorComp255(a, String(a | 0));
+    writeI32(recv + 8, (((aa << 24) | (v & 0xffffff)) | 0));
+  }
+  function colorInitHex(recv, rgb, hasAlpha) {
+    writeI32(recv + 8, (hasAlpha !== 0 ? rgb | 0 : (0xff000000 | (rgb & 0xffffff)) | 0));
+  }
+  function colorGetRGB(recv) { return readI32(recv + 8) | 0; }
+  function colorGetRed(recv) { return (readI32(recv + 8) >> 16) & 0xff; }
+  function colorGetGreen(recv) { return (readI32(recv + 8) >> 8) & 0xff; }
+  function colorGetBlue(recv) { return readI32(recv + 8) & 0xff; }
+  function colorGetAlpha(recv) { return (readI32(recv + 8) >>> 24) & 0xff; }
+  function colorBrighter(recv) {
+    const v = readI32(recv + 8) | 0;
+    let r = (v >> 16) & 0xff, g = (v >> 8) & 0xff, b = v & 0xff;
+    const a = (v >>> 24) & 0xff;
+    if (r === 0 && g === 0 && b === 0) { r = 3; g = 3; b = 3; }
+    else {
+      if (r > 0 && r < 3) r = 3;
+      if (g > 0 && g < 3) g = 3;
+      if (b > 0 && b < 3) b = 3;
+      r = Math.min(255, Math.floor(r / 0.7));
+      g = Math.min(255, Math.floor(g / 0.7));
+      b = Math.min(255, Math.floor(b / 0.7));
+    }
+    return allocColor(((a << 24) | (r << 16) | (g << 8) | b) | 0);
+  }
+  function colorDarker(recv) {
+    const v = readI32(recv + 8) | 0;
+    const r = Math.floor(((v >> 16) & 0xff) * 0.7), g = Math.floor(((v >> 8) & 0xff) * 0.7), b = Math.floor((v & 0xff) * 0.7);
+    const a = (v >>> 24) & 0xff;
+    return allocColor(((a << 24) | (r << 16) | (g << 8) | b) | 0);
+  }
+  function colorEquals(recv, o) {
+    if (o === 0) return 0;
+    if (readI32(o) !== cidOf("java/awt/Color", 90)) return 0;
+    return readI32(recv + 8) === readI32(o + 8) ? 1 : 0;
+  }
+  function colorHashCode(recv) { return readI32(recv + 8) | 0; }
+  function colorToString(recv) {
+    return allocStringFromJs("java.awt.Color[r=" + colorGetRed(recv) + ",g=" + colorGetGreen(recv) + ",b=" + colorGetBlue(recv) + "]");
+  }
+  function colorGetHSBColor(h, s, b) { return allocColor(hsbToRgb(h, s, b)); }
+  function colorHSBtoRGB(h, s, b) { return hsbToRgb(h, s, b) | 0; }
+  function colorDecode(strPtr) {
+    const str = strPtr === 0 ? "" : readString(strPtr);
+    const named = colorFromName(str);
+    if (named !== null) return allocColor(named);
+    let t = str.trim();
+    let radix = 10;
+    if (t.startsWith("#")) { radix = 16; t = t.slice(1); }
+    else if (t.startsWith("0x") || t.startsWith("0X")) { radix = 16; t = t.slice(2); }
+    else if (t.startsWith("0") && t.length > 1) { radix = 8; }
+    const parsed = parseInt(t, radix);
+    if (Number.isNaN(parsed)) {
+      raiseExcMsg("java/lang/NumberFormatException", "For input string: \"" + str + "\"");
+      return allocColor(0xff000000);
+    }
+    return allocColor((parsed | 0) | (radix === 10 && (parsed >>> 24) === 0 ? 0xff000000 : 0));
+  }
+  function colorGetColor(namePtr) {
+    const v = colorFromName(namePtr === 0 ? null : readString(namePtr));
+    return v === null ? 0 : allocColor(v);
+  }
+  function colorGetColorDef(namePtr, def) {
+    const v = colorFromName(namePtr === 0 ? null : readString(namePtr));
+    return v === null ? def : allocColor(v);
+  }
+  function colorGetColorSpace(recv) { return allocShell("java/awt/color/ColorSpace", CID.OBJECT); }
+  function colorGetTransparency(recv) {
+    const a = colorGetAlpha(recv);
+    return a === 255 ? 1 : a === 0 ? 2 : 3;
+  }
+  function colorComponents4(recv) {
+    const v = readI32(recv + 8) | 0;
+    return [((v >> 16) & 0xff) / 255, ((v >> 8) & 0xff) / 255, (v & 0xff) / 255, ((v >>> 24) & 0xff) / 255];
+  }
+  function colorFillFloats(recv, arr) {
+    const comps = colorComponents4(recv);
+    if (arr === 0) return allocFloatArray(comps);
+    const len = readI32(arr + 4);
+    const d = dv();
+    for (let i = 0; i < Math.min(4, len); i++) d.setFloat32(arr + 12 + i * 4, comps[i], true);
+    return arr;
+  }
+  function colorGetComponents(recv, cs) { return allocFloatArray(colorComponents4(recv)); }
+  function colorGetRGBComponents(recv) { return allocFloatArray(colorComponents4(recv)); }
+  function colorGetRGBColorComponents(recv, arr) { return colorFillFloats(recv, arr); }
+  function colorGetRGBColorComponentsCS(recv, cs, arr) { return colorFillFloats(recv, arr); }
+  function colorRGBtoHSB(r, g, b, arr) {
+    const rr = colorComp255(r, String(r | 0)), gg = colorComp255(g, String(g | 0)), bb = colorComp255(b, String(b | 0));
+    const hsb = rgbToHsb(rr, gg, bb);
+    if (arr === 0) return allocFloatArray(hsb);
+    const len = readI32(arr + 4);
+    const d = dv();
+    for (let i = 0; i < Math.min(3, len); i++) d.setFloat32(arr + 12 + i * 4, hsb[i], true);
+    return arr;
+  }
+  // ---- Rectangle methods --------------------------------------------------------
+  function rectInit(recv) { writeI32(recv + 8, 0); writeI32(recv + 12, 0); writeI32(recv + 16, 0); writeI32(recv + 20, 0); }
+  function rectInit4(recv, x, y, w, h) { writeI32(recv + 8, x | 0); writeI32(recv + 12, y | 0); writeI32(recv + 16, w | 0); writeI32(recv + 20, h | 0); }
+  function rectInitRect(recv, r) { if (r !== 0) { const f = rectFields(r); rectInit4(recv, f[0], f[1], f[2], f[3]); } }
+  function rectInitPD(recv, p, d) {
+    const px = p === 0 ? 0 : readI32(p + 8), py = p === 0 ? 0 : readI32(p + 12);
+    const dw = d === 0 ? 0 : readI32(d + 8), dh = d === 0 ? 0 : readI32(d + 12);
+    rectInit4(recv, px, py, dw, dh);
+  }
+  function rectInitPt(recv, p) {
+    const px = p === 0 ? 0 : readI32(p + 8), py = p === 0 ? 0 : readI32(p + 12);
+    rectInit4(recv, px, py, 0, 0);
+  }
+  function rectInitDim(recv, d) {
+    const dw = d === 0 ? 0 : readI32(d + 8), dh = d === 0 ? 0 : readI32(d + 12);
+    rectInit4(recv, 0, 0, dw, dh);
+  }
+  function rectToString(recv) {
+    const f = rectFields(recv);
+    return allocStringFromJs("java.awt.Rectangle[x=" + f[0] + ",y=" + f[1] + ",width=" + f[2] + ",height=" + f[3] + "]");
+  }
+  function rectEquals(recv, o) {
+    if (o === 0 || readI32(o) !== cidOf("java/awt/Rectangle", 95)) return 0;
+    const a = rectFields(recv), b = rectFields(o);
+    return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] ? 1 : 0;
+  }
+  function rectHashCode(recv) {
+    const f = rectFields(recv);
+    let h = f[0] | 0;
+    h = (31 * h + f[1]) | 0;
+    h = (31 * h + f[2]) | 0;
+    h = (31 * h + f[3]) | 0;
+    return h;
+  }
+  function rectGetSize(recv) { const f = rectFields(recv); return allocDimension(f[2], f[3]); }
+  function rectGetLocation(recv) { const f = rectFields(recv); return allocPoint(f[0], f[1]); }
+  function rectGetBounds(recv) { const f = rectFields(recv); return allocRectangle(f[0], f[1], f[2], f[3]); }
+  function rectGetCenterPoint(recv) { const f = rectFields(recv); return allocPoint(f[0] + (f[2] / 2) | 0, f[1] + (f[3] / 2) | 0); }
+  function rectSetBounds4(recv, x, y, w, h) { rectInit4(recv, x, y, w, h); }
+  function rectSetBoundsRect(recv, r) { if (r !== 0) { const f = rectFields(r); rectInit4(recv, f[0], f[1], f[2], f[3]); } }
+  function rectSetLocationXY(recv, x, y) { writeI32(recv + 8, x | 0); writeI32(recv + 12, y | 0); }
+  function rectSetLocationPt(recv, p) { if (p !== 0) { writeI32(recv + 8, readI32(p + 8)); writeI32(recv + 12, readI32(p + 12)); } }
+  function rectSetSizeWH(recv, w, h) { writeI32(recv + 16, w | 0); writeI32(recv + 20, h | 0); }
+  function rectSetSizeDim(recv, d) { if (d !== 0) { writeI32(recv + 16, readI32(d + 8)); writeI32(recv + 20, readI32(d + 12)); } }
+  function rectTranslate(recv, dx, dy) { writeI32(recv + 8, (readI32(recv + 8) + (dx | 0)) | 0); writeI32(recv + 12, (readI32(recv + 12) + (dy | 0)) | 0); }
+  function rectGrow(recv, h, v) {
+    writeI32(recv + 8, (readI32(recv + 8) - (h | 0)) | 0);
+    writeI32(recv + 12, (readI32(recv + 12) - (v | 0)) | 0);
+    writeI32(recv + 16, (readI32(recv + 16) + 2 * (h | 0)) | 0);
+    writeI32(recv + 20, (readI32(recv + 20) + 2 * (v | 0)) | 0);
+  }
+  function rectContainsXY(recv, x, y) {
+    const f = rectFields(recv);
+    return f[2] > 0 && f[3] > 0 && (x | 0) >= f[0] && (y | 0) >= f[1] && (x | 0) < f[0] + f[2] && (y | 0) < f[1] + f[3] ? 1 : 0;
+  }
+  function rectContainsPt(recv, p) { if (p === 0) return 0; return rectContainsXY(recv, readI32(p + 8), readI32(p + 12)); }
+  function rectContainsRect(recv, r) {
+    if (r === 0) return 0;
+    const a = rectFields(recv), b = rectFields(r);
+    return a[2] > 0 && a[3] > 0 && b[2] >= 0 && b[3] >= 0 && b[0] >= a[0] && b[1] >= a[1] && b[0] + b[2] <= a[0] + a[2] && b[1] + b[3] <= a[1] + a[3] ? 1 : 0;
+  }
+  function rectIntersects(recv, r) {
+    if (r === 0) return 0;
+    const a = rectFields(recv), b = rectFields(r);
+    return a[2] > 0 && a[3] > 0 && b[2] > 0 && b[3] > 0 && a[0] + a[2] > b[0] && a[1] + a[3] > b[1] && a[0] < b[0] + b[2] && a[1] < b[1] + b[3] ? 1 : 0;
+  }
+  function rectUnion(recv, r) {
+    if (r === 0) return;
+    const a = rectFields(recv), b = rectFields(r);
+    const x0 = Math.min(a[0], b[0]), y0 = Math.min(a[1], b[1]);
+    const x1 = Math.max(a[0] + a[2], b[0] + b[2]), y1 = Math.max(a[1] + a[3], b[1] + b[3]);
+    rectInit4(recv, x0, y0, x1 - x0, y1 - y0);
+  }
+  function rectIntersection(recv, r) {
+    if (r === 0) return;
+    const a = rectFields(recv), b = rectFields(r);
+    const x0 = Math.max(a[0], b[0]), y0 = Math.max(a[1], b[1]);
+    const x1 = Math.min(a[0] + a[2], b[0] + b[2]), y1 = Math.min(a[1] + a[3], b[1] + b[3]);
+    rectInit4(recv, x0, y0, x1 - x0, y1 - y0);
+  }
+  function rectAddPt(recv, p) {
+    if (p === 0) return;
+    const a = rectFields(recv);
+    const px = readI32(p + 8), py = readI32(p + 12);
+    const x0 = Math.min(a[0], px), y0 = Math.min(a[1], py);
+    const x1 = Math.max(a[0] + a[2], px), y1 = Math.max(a[1] + a[3], py);
+    rectInit4(recv, x0, y0, x1 - x0, y1 - y0);
+  }
+  function rectAddRect(recv, r) { rectUnion(recv, r); }
+  function rectIsEmpty(recv) { const f = rectFields(recv); return f[2] <= 0 || f[3] <= 0 ? 1 : 0; }
+  function rectGetX(recv) { return readI32(recv + 8); }
+  function rectGetY(recv) { return readI32(recv + 12); }
+  function rectGetWidthD(recv) { return readI32(recv + 16); }
+  function rectGetHeightD(recv) { return readI32(recv + 20); }
+  function rectGetMinX(recv) { return readI32(recv + 8); }
+  function rectGetMinY(recv) { return readI32(recv + 12); }
+  function rectGetMaxX(recv) { return readI32(recv + 8) + readI32(recv + 16); }
+  function rectGetMaxY(recv) { return readI32(recv + 12) + readI32(recv + 20); }
+  function rectGetCenterX(recv) { return readI32(recv + 8) + readI32(recv + 16) / 2; }
+  function rectGetCenterY(recv) { return readI32(recv + 12) + readI32(recv + 20) / 2; }
+  function rectSetRectD(recv, x, y, w, h) { rectInit4(recv, x | 0, y | 0, w | 0, h | 0); }
+  function rectSetRectR2D(recv, r) {
+    if (r !== 0 && readI32(r) === cidOf("java/awt/Rectangle", 95)) { const f = rectFields(r); rectInit4(recv, f[0], f[1], f[2], f[3]); }
+  }
+  function rectContainsDD(recv, x, y) {
+    const f = rectFields(recv);
+    return f[2] > 0 && f[3] > 0 && x >= f[0] && y >= f[1] && x < f[0] + f[2] && y < f[1] + f[3] ? 1 : 0;
+  }
+  function rectOutOfBounds(recv, p) { return rectContainsPt(recv, p) ? 0 : 1; }
+  // ---- Insets methods -----------------------------------------------------------
+  function insetsInit4(recv, t, l, b, r) { writeI32(recv + 8, t | 0); writeI32(recv + 12, l | 0); writeI32(recv + 16, b | 0); writeI32(recv + 20, r | 0); }
+  function insetsInit0(recv) { writeI32(recv + 8, 0); writeI32(recv + 12, 0); writeI32(recv + 16, 0); writeI32(recv + 20, 0); }
+  function insetsToString(recv) {
+    return allocStringFromJs("java.awt.Insets[top=" + readI32(recv + 8) + ",left=" + readI32(recv + 12) + ",bottom=" + readI32(recv + 16) + ",right=" + readI32(recv + 20) + "]");
+  }
+  function insetsClone(recv) { return allocInsets(readI32(recv + 8), readI32(recv + 12), readI32(recv + 16), readI32(recv + 20)); }
+  // ---- Icon methods -------------------------------------------------------------
+  function iconGetWidth(recv) { return 0; }
+  function iconGetHeight(recv) { return 0; }
+  function iconPaint(recv, c, g, x, y) { return; }
+  // ---- AffineTransform methods ---------------------------------------------------
+  function affineInit(recv) { affineWrite(recv, affineIdentityM()); }
+  function affineInit6D(recv, a, b, c, d, e, f) { affineWrite(recv, [a, b, c, d, e, f]); }
+  function affineInit4F(recv, a, b, c, d) { affineWrite(recv, [a, b, 0, c, d, 0]); }
+  function affineInit2D(recv, x, y) { affineWrite(recv, [1, 0, x, 0, 1, y]); }
+  function affineInit2F(recv, x, y) { affineWrite(recv, [1, 0, x, 0, 1, y]); }
+  function affineSetIdentity(recv) { affineWrite(recv, affineIdentityM()); }
+  function affineSetToScale(recv, x, y) { affineWrite(recv, [x, 0, 0, 0, y, 0]); }
+  function affineSetToScaleF(recv, x, y) { affineWrite(recv, [x, 0, 0, 0, y, 0]); }
+  function affineSetToTranslation(recv, x, y) { affineWrite(recv, [1, 0, x, 0, 1, y]); }
+  function affineSetToTranslationF(recv, x, y) { affineWrite(recv, [1, 0, x, 0, 1, y]); }
+  function affineSetToRotation(recv, t) { affineWrite(recv, affineRotM(t)); }
+  function affineSetToRotationXY(recv, t, x, y) {
+    const r = affineRotM(t);
+    r[2] = x - (r[0] * x + r[1] * y);
+    r[5] = y - (r[3] * x + r[4] * y);
+    affineWrite(recv, r);
+  }
+  function affineSetToShear(recv, x, y) { affineWrite(recv, [1, y, 0, x, 1, 0]); }
+  function affineRotate(recv, t) { affineWrite(recv, affineMul(affineRead(recv), affineRotM(t))); }
+  function affineRotateXY(recv, t, x, y) {
+    const r = affineRotM(t);
+    r[2] = x - (r[0] * x + r[1] * y);
+    r[5] = y - (r[3] * x + r[4] * y);
+    affineWrite(recv, affineMul(affineRead(recv), r));
+  }
+  function affineScale(recv, x, y) { affineWrite(recv, affineMul(affineRead(recv), [x, 0, 0, 0, y, 0])); }
+  function affineShear(recv, x, y) { affineWrite(recv, affineMul(affineRead(recv), [1, y, 0, x, 1, 0])); }
+  function affineTranslate(recv, x, y) { affineWrite(recv, affineMul(affineRead(recv), [1, 0, x, 0, 1, y])); }
+  function affineTranslateF(recv, x, y) { affineWrite(recv, affineMul(affineRead(recv), [1, 0, x, 0, 1, y])); }
+  function affineConcatenate(recv, o) { affineWrite(recv, affineMul(affineRead(recv), affineRead(o))); }
+  function affinePremultiply(recv, o) { affineWrite(recv, affineMul(affineRead(o), affineRead(recv))); }
+  function affineCreateConcatenation(recv, o) { return affineAlloc(affineMul(affineRead(recv), affineRead(o))); }
+  function affineInverse(recv) {
+    const inv = affineInverseM(affineRead(recv));
+    if (!inv) { raiseExcMsg("java/awt/NoninvertibleTransformException", ""); return affineAlloc(affineIdentityM()); }
+    return affineAlloc(inv);
+  }
+  function affineCreateInverse(recv) { return affineInverse(recv); }
+  function affineDeterminant(recv) { const m = affineRead(recv); return m[0] * m[4] - m[1] * m[3]; }
+  function affineGetScaleX(recv) { return affineRead(recv)[0]; }
+  function affineGetScaleY(recv) { return affineRead(recv)[4]; }
+  function affineGetShearX(recv) { return affineRead(recv)[3]; }
+  function affineGetShearY(recv) { return affineRead(recv)[1]; }
+  function affineGetTranslateX(recv) { return affineRead(recv)[2]; }
+  function affineGetTranslateY(recv) { return affineRead(recv)[5]; }
+  function affineCreateTranslationD(x, y) { return affineAlloc([1, 0, x, 0, 1, y]); }
+  function affineCreateTranslationF(x, y) { return affineAlloc([1, 0, x, 0, 1, y]); }
+  function affineCreateRotationD(t) { return affineAlloc(affineRotM(t)); }
+  function affineCreateRotationXY(t, x, y) {
+    const r = affineRotM(t);
+    r[2] = x - (r[0] * x + r[1] * y);
+    r[5] = y - (r[3] * x + r[4] * y);
+    return affineAlloc(r);
+  }
+  function affineCreateScale(x, y) { return affineAlloc([x, 0, 0, 0, y, 0]); }
+  function affineCreateShear(x, y) { return affineAlloc([1, y, 0, x, 1, 0]); }
+  function affineClone(recv) { return affineAlloc(affineRead(recv)); }
+  function affineToString(recv) {
+    const m = affineRead(recv);
+    return allocStringFromJs("AffineTransform[[" + javaDoubleToString(m[0]) + ", " + javaDoubleToString(m[1]) + ", " + javaDoubleToString(m[2]) + "], [" + javaDoubleToString(m[3]) + ", " + javaDoubleToString(m[4]) + ", " + javaDoubleToString(m[5]) + "]]");
+  }
+  function affineIsIdentity(recv) {
+    const m = affineRead(recv);
+    return m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 0 && m[4] === 1 && m[5] === 0 ? 1 : 0;
+  }
+  // ---- ObjectOutputStream / ObjectInputStream public API --------------------
+  function oosPrimSwap(rec) { const s = rec.outBuf; rec.outBuf = rec.primBuf; return s; }
+  function oosPrimUnswap(rec, s) { rec.outBuf = s; }
+  function oosFlushPrim(rec) {
+    const pb = rec.primBuf;
+    if (!pb || pb.length === 0) return;
+    if (pb.length <= 255) {
+      rec.outBuf.push(0x77, pb.length);
+      for (const b of pb) rec.outBuf.push(b);
+    } else {
+      rec.outBuf.push(0x7a);
+      serU4(rec, pb.length >>> 0);
+      for (const b of pb) rec.outBuf.push(b);
+    }
+    pb.length = 0;
+  }
+  function oosInit(recv, out) {
+    HK.set(recv, { kind: "oos", out: out | 0, outBuf: [], primBuf: [], handles: new Map(), descHandles: new Map(), typeStrHandles: new Map(), nextHandle: 0x7e0000, started: false, closed: false });
+    if (out === 0) raiseExc("java/lang/NullPointerException");
+  }
+  function oosGuard(recv) {
+    const rec = oosStateOf(recv);
+    if (rec.closed) { raiseExcMsg("java/io/IOException", "stream closed"); return null; }
+    oosHeader(rec);
+    return rec;
+  }
+  function oosWriteObject(recv, obj) {
+    const rec = oosGuard(recv);
+    if (!rec) return;
+    oosFlushPrim(rec);
+    serWriteValue(rec, obj);
+    oosDrain(rec);
+  }
+  function oosWriteInt(recv, v) { const rec = oosGuard(recv); if (!rec) return; const sv = oosPrimSwap(rec); serU4(rec, v >>> 0); oosPrimUnswap(rec, sv); }
+  function oosWriteLong(recv, v) { const rec = oosGuard(recv); if (!rec) return; const sv = oosPrimSwap(rec); serU8(rec, BigInt(v)); oosPrimUnswap(rec, sv); }
+  function oosWriteDouble(recv, v) {
+    const rec = oosGuard(recv); if (!rec) return;
+    const t = new DataView(new ArrayBuffer(8)); t.setFloat64(0, v, true);
+    const sv = oosPrimSwap(rec); serU8(rec, t.getBigUint64(0, true)); oosPrimUnswap(rec, sv);
+  }
+  function oosWriteFloat(recv, v) {
+    const rec = oosGuard(recv); if (!rec) return;
+    const t = new DataView(new ArrayBuffer(4)); t.setFloat32(0, v, true);
+    const sv = oosPrimSwap(rec); serU4(rec, t.getUint32(0, true)); oosPrimUnswap(rec, sv);
+  }
+  function oosWriteBoolean(recv, v) { const rec = oosGuard(recv); if (!rec) return; const sv = oosPrimSwap(rec); rec.outBuf.push(v !== 0 ? 1 : 0); oosPrimUnswap(rec, sv); }
+  function oosWriteByte(recv, v) { const rec = oosGuard(recv); if (!rec) return; const sv = oosPrimSwap(rec); rec.outBuf.push(v & 0xff); oosPrimUnswap(rec, sv); }
+  function oosWriteChar(recv, v) { const rec = oosGuard(recv); if (!rec) return; const sv = oosPrimSwap(rec); serU2(rec, v & 0xffff); oosPrimUnswap(rec, sv); }
+  function oosWriteShort(recv, v) { const rec = oosGuard(recv); if (!rec) return; const sv = oosPrimSwap(rec); serU2(rec, v & 0xffff); oosPrimUnswap(rec, sv); }
+  function oosWrite(recv, b) { const rec = oosGuard(recv); if (!rec) return; const sv = oosPrimSwap(rec); rec.outBuf.push(b & 0xff); oosPrimUnswap(rec, sv); }
+  function oosWriteArr(recv, arr) { const rec = oosGuard(recv); if (!rec) return; const bytes = readByteArray(arr); const sv = oosPrimSwap(rec); for (const x of bytes) rec.outBuf.push(x); oosPrimUnswap(rec, sv); }
+  function oosWriteBytes(recv, arr, off, len) {
+    const rec = oosGuard(recv); if (!rec) return;
+    const bytes = readByteArray(arr);
+    if ((off | 0) < 0 || (len | 0) < 0 || (off | 0) + (len | 0) > bytes.length) { raiseExc("java/lang/ArrayIndexOutOfBoundsException"); return; }
+    const sv = oosPrimSwap(rec);
+    for (let i = 0; i < (len | 0); i++) rec.outBuf.push(bytes[(off | 0) + i]);
+    oosPrimUnswap(rec, sv);
+  }
+  function oosWriteUTF(recv, str) {
+    const rec = oosGuard(recv); if (!rec) return;
+    const b = mutf8Encode(str === 0 ? "" : readString(str));
+    if (b.length > 65535) { raiseExcMsg("java/io/UTFDataFormatException", "encoded string too long: " + b.length + " bytes"); return; }
+    const sv = oosPrimSwap(rec);
+    serU2(rec, b.length);
+    for (const x of b) rec.outBuf.push(x);
+    oosPrimUnswap(rec, sv);
+  }
+  function oosWriteChars(recv, str) {
+    const rec = oosGuard(recv); if (!rec) return;
+    const s = str === 0 ? "" : readString(str);
+    const sv = oosPrimSwap(rec);
+    for (let i = 0; i < s.length; i++) serU2(rec, s.charCodeAt(i) & 0xffff);
+    oosPrimUnswap(rec, sv);
+  }
+  function oosWriteBytesStr(recv, str) {
+    const rec = oosGuard(recv); if (!rec) return;
+    const s = str === 0 ? "" : readString(str);
+    const sv = oosPrimSwap(rec);
+    for (let i = 0; i < s.length; i++) rec.outBuf.push(s.charCodeAt(i) & 0xff);
+    oosPrimUnswap(rec, sv);
+  }
+  function oosFlush(recv) { const rec = oosGuard(recv); if (!rec) return; oosFlushPrim(rec); oosDrain(rec); }
+  function oosClose(recv) {
+    const rec = oosStateOf(recv);
+    if (rec.closed) return;
+    oosHeader(rec);
+    oosFlushPrim(rec);
+    oosDrain(rec);
+    rec.closed = true;
+    const u = HK.get(rec.out);
+    if (u) u.closed = true;
+  }
+  function oosReset(recv) {
+    const rec = oosGuard(recv); if (!rec) return;
+    oosFlushPrim(rec);
+    rec.outBuf.push(0x79);
+    rec.handles = new Map();
+    rec.descHandles = new Map();
+    rec.typeStrHandles = new Map();
+    rec.nextHandle = 0x7e0000;
+    oosDrain(rec);
+  }
+  function oisInit(recv, inp) {
+    HK.set(recv, { kind: "ois", in: inp | 0, buf: null, pos: 0, primBuf: null, primPos: 0, handlesArr: [], descs: new Map(), headerOk: false, hitEof: false, closed: false, markPos: 0 });
+    if (inp === 0) raiseExc("java/lang/NullPointerException");
+  }
+  function oisPrim(recv, tc) {
+    const rec = oisStateOf(recv);
+    if (rec.closed) { raiseExcMsg("java/io/IOException", "stream closed"); return 0; }
+    if (!oisEnsureHeader(rec)) { if (rec.hitEof) raiseExc("java/io/EOFException"); return 0; }
+    const v = oisReadPrimTop(rec, tc);
+    if (rec.hitEof) { raiseExc("java/io/EOFException"); return 0; }
+    return v;
+  }
+  function oisReadObject(recv) {
+    const rec = oisStateOf(recv);
+    if (rec.closed) { raiseExcMsg("java/io/IOException", "stream closed"); return 0; }
+    if (!oisEnsureHeader(rec)) { if (rec.hitEof) raiseExc("java/io/EOFException"); return 0; }
+    if (rec.pos >= rec.buf.length) { raiseExc("java/io/EOFException"); return 0; }
+    return oisReadValue(rec);
+  }
+  function oisReadInt(recv) { return oisPrim(recv, "I") | 0; }
+  function oisReadLong(recv) { return BigInt(oisPrim(recv, "J")); }
+  function oisReadDouble(recv) { return oisPrim(recv, "D"); }
+  function oisReadFloat(recv) { return oisPrim(recv, "F"); }
+  function oisReadBoolean(recv) { return oisPrim(recv, "Z") !== 0 ? 1 : 0; }
+  function oisReadByte(recv) { return oisPrim(recv, "B") | 0; }
+  function oisReadUnsignedByte(recv) { return oisPrim(recv, "B") & 0xff; }
+  function oisReadChar(recv) { return oisPrim(recv, "C") & 0xffff; }
+  function oisReadShort(recv) { return oisPrim(recv, "S") | 0; }
+  function oisReadUnsignedShort(recv) { return oisPrim(recv, "S") & 0xffff; }
+  function oisRead(recv) {
+    const rec = oisStateOf(recv);
+    if (rec.closed) { raiseExcMsg("java/io/IOException", "stream closed"); return -1; }
+    if (!oisEnsureHeader(rec)) return -1;
+    const b = oisPrimByte(rec);
+    return b < 0 ? -1 : b;
+  }
+  function oisFillGuest(rec, recv, arr, off, len) {
+    const u8 = new Uint8Array(getMemory().buffer);
+    let n = 0;
+    while (n < (len | 0)) {
+      const b = oisPrimByte(rec);
+      if (b < 0) break;
+      u8[arr + 12 + (off | 0) + n] = b;
+      n++;
+    }
+    return n;
+  }
+  function oisReadBytes(recv, arr, off, len) {
+    const rec = oisStateOf(recv);
+    if (rec.closed) { raiseExcMsg("java/io/IOException", "stream closed"); return -1; }
+    if (!oisEnsureHeader(rec)) return -1;
+    const arrLen = readI32(arr + 4);
+    if ((off | 0) < 0 || (len | 0) < 0 || (off | 0) + (len | 0) > arrLen) { raiseExc("java/lang/IndexOutOfBoundsException"); return -1; }
+    if ((len | 0) === 0) return 0;
+    if (rec.pos >= rec.buf.length) return -1;
+    return oisFillGuest(rec, recv, arr, off, len);
+  }
+  function oisReadArr(recv, arr) { return oisReadBytes(recv, arr, 0, readI32(arr + 4)); }
+  function oisReadFully(recv, arr) { oisReadFully3(recv, arr, 0, readI32(arr + 4)); }
+  function oisReadFully3(recv, arr, off, len) {
+    const rec = oisStateOf(recv);
+    if (rec.closed) { raiseExcMsg("java/io/IOException", "stream closed"); return; }
+    if (!oisEnsureHeader(rec)) { raiseExc("java/io/EOFException"); return; }
+    const arrLen = readI32(arr + 4);
+    if ((off | 0) < 0 || (len | 0) < 0 || (off | 0) + (len | 0) > arrLen) { raiseExc("java/lang/IndexOutOfBoundsException"); return; }
+    const n = oisFillGuest(rec, recv, arr, off, len);
+    if (n < (len | 0)) raiseExc("java/io/EOFException");
+  }
+  function oisReadUTF(recv) {
+    const rec = oisStateOf(recv);
+    if (rec.closed) { raiseExcMsg("java/io/IOException", "stream closed"); return allocStringFromJs(""); }
+    if (!oisEnsureHeader(rec)) { if (rec.hitEof) raiseExc("java/io/EOFException"); return allocStringFromJs(""); }
+    const len = oisU2(rec);
+    const s = mutf8Decode(oisBytes(rec, len));
+    if (rec.hitEof) raiseExc("java/io/EOFException");
+    return allocStringFromJs(s);
+  }
+  function oisAvailable(recv) {
+    const rec = oisStateOf(recv);
+    if (!oisEnsureHeader(rec)) return 0;
+    const primLeft = rec.primBuf ? Math.max(0, rec.primBuf.length - rec.primPos) : 0;
+    return Math.max(0, rec.buf.length - rec.pos) + primLeft;
+  }
+  function oisClose(recv) { const rec = oisStateOf(recv); rec.closed = true; }
+  function oisSkip(recv, n) {
+    const rec = oisStateOf(recv);
+    if (!oisEnsureHeader(rec)) return 0n;
+    let want = Number(n);
+    if (!(want > 0)) want = 0;
+    let k = 0;
+    while (k < want && oisPrimByte(rec) >= 0) k++;
+    return BigInt(k);
+  }
+  function oisMark(recv, limit) {
+    const rec = oisStateOf(recv);
+    if (!oisEnsureHeader(rec)) { rec.markPos = 0; return; }
+    rec.markPos = rec.pos;
+  }
+  function oisResetMark(recv) {
+    const rec = oisStateOf(recv);
+    if (oisEnsureHeader(rec)) { rec.pos = rec.markPos; rec.primBuf = null; rec.primPos = 0; }
+  }
+  function oisMarkSupported(recv) { return 1; }
     function allocObj(cid, size) {
       var p = alloc(size || 16);
       writeI32(p, cid);
@@ -792,7 +2664,7 @@ export const RUNTIME_JS_SOURCE = String.raw`
       var p = alloc(12 + arr.length);
       writeI32(p, CID.ARRAY);
       writeI32(p + 4, arr.length);
-      writeI32(p + 8, 4);
+      writeI32(p + 8, 8);
       new Uint8Array(getMemory().buffer, p + 12, arr.length).set(arr);
       return p;
     }
@@ -1891,8 +3763,8 @@ export const RUNTIME_JS_SOURCE = String.raw`
       },
       bigintShiftLeft: function (a, n) { return newBigInt(biVal(a) << BigInt(n | 0)); },
       bigintShiftRight: function (a, n) { return newBigInt(biVal(a) >> BigInt(n | 0)); },
-      baosInit: function () {},
-      baosInitCap: function () {},
+      baosInit: function (recv) { st(recv, function () { return { kind: "baos", bytes: [] }; }); },
+      baosInitCap: function (recv) { st(recv, function () { return { kind: "baos", bytes: [] }; }); },
       baosWriteInt: function (recv, b) { st(recv, function () { return { kind: "baos", bytes: [] }; }).bytes.push(b & 0xff); },
       baosWriteBytes: function (recv, arr) {
         var s = st(recv, function () { return { kind: "baos", bytes: [] }; });
@@ -2564,7 +4436,450 @@ export const RUNTIME_JS_SOURCE = String.raw`
       pwriterPrintlnBool: function (recv, v) { pwText(recv, v !== 0 ? "true" : "false", true); },
       pwriterPrintlnChar: function (recv, v) { pwText(recv, String.fromCharCode(v & 0xffff), true); },
       pwriterPrintlnObj: function (recv, obj) { pwText(recv, obj === 0 ? "null" : readString(objToString(obj)), true); },
-      pwriterPrintln0: function (recv) { pwText(recv, "", true); }
+      pwriterPrintln0: function (recv) { pwText(recv, "", true); },
+      bufImgInit: bufImgInit,
+      bufImgInitType: bufImgInitType,
+      bufImgGetWidth: bufImgGetWidth,
+      bufImgGetHeight: bufImgGetHeight,
+      bufImgGetType: bufImgGetType,
+      bufImgGetRGB: bufImgGetRGB,
+      bufImgSetRGB: bufImgSetRGB,
+      bufImgGetRGBArr: bufImgGetRGBArr,
+      bufImgSetRGBArr: bufImgSetRGBArr,
+      bufImgGetGraphics: bufImgGetGraphics,
+      bufImgGetRaster: bufImgGetRaster,
+      bufImgGetColorModel: bufImgGetColorModel,
+      bufImgGetData: bufImgGetData,
+      bufImgFlush: bufImgFlush,
+      canvasGetGraphics: canvasGetGraphics,
+      canvasPaint: canvasPaint,
+      compGetWidth: compGetWidth,
+      compGetHeight: compGetHeight,
+      compGetSize: compGetSize,
+      compGetPreferredSize: compGetPreferredSize,
+      compGetMinimumSize: compGetMinimumSize,
+      compGetLocation: compGetLocation,
+      compGetBackground: compGetBackground,
+      compGetForeground: compGetForeground,
+      compSetSizeWH: compSetSizeWH,
+      compSetSizeDim: compSetSizeDim,
+      compSetLocationXY: compSetLocationXY,
+      compSetLocationPt: compSetLocationPt,
+      compSetBoundsXYWH: compSetBoundsXYWH,
+      compSetBoundsRect: compSetBoundsRect,
+      compGetX: compGetX,
+      compGetY: compGetY,
+      compSetBackground: compSetBackground,
+      compSetForeground: compSetForeground,
+      compSetVisible: compSetVisible,
+      compIsVisible: compIsVisible,
+      compIsShowing: compIsShowing,
+      compGetBounds: compGetBounds,
+      compGetParent: compGetParent,
+      compGetGraphicsConfiguration: compGetGraphicsConfiguration,
+      compRepaint: compRepaint,
+      compRepaintArgs: compRepaintArgs,
+      compRepaintRect: compRepaintRect,
+      compValidate: compValidate,
+      compInvalidate: compInvalidate,
+      compRequestFocus: compRequestFocus,
+      compGetName: compGetName,
+      compSetName: compSetName,
+      compIsEnabled: compIsEnabled,
+      compSetEnabled: compSetEnabled,
+      compIsFocusable: compIsFocusable,
+      compGetFont: compGetFont,
+      compGetTreeLock: compGetTreeLock,
+      compGetToolkit: compGetToolkit,
+      compGetComponentOrientation: compGetComponentOrientation,
+      compToString: compToString,
+      contAdd: contAdd,
+      contAddIdx: contAddIdx,
+      contAddConstr: contAddConstr,
+      contRemove: contRemove,
+      contRemoveAll: contRemoveAll,
+      contGetComponentCount: contGetComponentCount,
+      contGetComponent: contGetComponent,
+      contGetComponents: contGetComponents,
+      contDoLayout: contDoLayout,
+      contGetLayout: contGetLayout,
+      contSetLayout: contSetLayout,
+      contIsAncestorOf: contIsAncestorOf,
+      gfxDrawLine: gfxDrawLine,
+      gfxDrawRect: gfxDrawRect,
+      gfxFillRect: gfxFillRect,
+      gfxClearRect: gfxClearRect,
+      gfxDrawOval: gfxDrawOval,
+      gfxFillOval: gfxFillOval,
+      gfxDrawArc: gfxDrawArc,
+      gfxFillArc: gfxFillArc,
+      gfxDrawString: gfxDrawString,
+      gfxFillPolygon: gfxFillPolygon,
+      gfxDrawPolygon: gfxDrawPolygon,
+      gfxCopyArea: gfxCopyArea,
+      gfxSetColor: gfxSetColor,
+      gfxGetColor: gfxGetColor,
+      gfxSetPaintMode: gfxSetPaintMode,
+      gfxSetXORMode: gfxSetXORMode,
+      gfxSetFont: gfxSetFont,
+      gfxGetFont: gfxGetFont,
+      gfxGetClipBounds: gfxGetClipBounds,
+      gfxGetClip: gfxGetClip,
+      gfxClipRect: gfxClipRect,
+      gfxSetClipXYWH: gfxSetClipXYWH,
+      gfxSetClipShape: gfxSetClipShape,
+      gfxTranslate: gfxTranslate,
+      gfxCreate: gfxCreate,
+      gfxCreateXYWH: gfxCreateXYWH,
+      gfxDispose: gfxDispose,
+      gfxFinalize: gfxFinalize,
+      gfxGetTransform: gfxGetTransform,
+      gfxSetTransform: gfxSetTransform,
+      gfxGetStroke: gfxGetStroke,
+      gfxSetStroke: gfxSetStroke,
+      gfxSetRenderingHint: gfxSetRenderingHint,
+      gfxGetRenderingHint: gfxGetRenderingHint,
+      gfxDrawImage5: gfxDrawImage5,
+      gfxDrawImage6: gfxDrawImage6,
+      gfxDrawImage7: gfxDrawImage7,
+      gfxDrawImage8: gfxDrawImage8,
+      gfxDrawImage9: gfxDrawImage9,
+      gfxDrawImage10: gfxDrawImage10,
+      gfxDrawImage11: gfxDrawImage11,
+      gfxDrawImage12: gfxDrawImage12,
+      gfxDrawImageObs: gfxDrawImageObs,
+      gfxDrawRenderedImage: gfxDrawRenderedImage,
+      mouseInfoGetPtrInfo: mouseInfoGetPtrInfo,
+      mouseInfoGetNumButtons: mouseInfoGetNumButtons,
+      mouseInfoGetNumberOfButtons: mouseInfoGetNumberOfButtons,
+      ptrInfoInit: ptrInfoInit,
+      ptrInfoGetPoint: ptrInfoGetPoint,
+      ptrInfoGetDeviceNumber: ptrInfoGetDeviceNumber,
+      robotInit: robotInit,
+      robotInitGC: robotInitGC,
+      robotCreateScreenCapture: robotCreateScreenCapture,
+      robotGetPixelColor: robotGetPixelColor,
+      robotMouseMove: robotMouseMove,
+      robotMousePress: robotMousePress,
+      robotMouseRelease: robotMouseRelease,
+      robotMouseWheel: robotMouseWheel,
+      robotKeyPress: robotKeyPress,
+      robotKeyRelease: robotKeyRelease,
+      robotDelay: robotDelay,
+      robotIsAutoDelay: robotIsAutoDelay,
+      robotSetAutoDelay: robotSetAutoDelay,
+      robotSetAutoWaitForIdle: robotSetAutoWaitForIdle,
+      robotWaitForIdle: robotWaitForIdle,
+      robotGetAutoDelay: robotGetAutoDelay,
+      robotGetAutoWaitForIdle: robotGetAutoWaitForIdle,
+      optPaneShowMsg: optPaneShowMsg,
+      optPaneShowMsgIcon: optPaneShowMsgIcon,
+      optPaneShowMsgOpt: optPaneShowMsgOpt,
+      optPaneShowConfirm: optPaneShowConfirm,
+      optPaneShowConfirmIO: optPaneShowConfirmIO,
+      optPaneShowConfirmIOOpt: optPaneShowConfirmIOOpt,
+      optPaneShowConfirmIOOptT: optPaneShowConfirmIOOptT,
+      optPaneShowInput: optPaneShowInput,
+      optPaneShowInputSel: optPaneShowInputSel,
+      optPaneShowInputOpt: optPaneShowInputOpt,
+      optPaneShowInputOptObj: optPaneShowInputOptObj,
+      optPaneShowOption: optPaneShowOption,
+      optPaneCreateDialog: optPaneCreateDialog,
+      optPaneCreateDialogT: optPaneCreateDialogT,
+      optPaneGetValue: optPaneGetValue,
+      optPaneGetOptions: optPaneGetOptions,
+      optPaneGetInitialValue: optPaneGetInitialValue,
+      optPaneSetValue: optPaneSetValue,
+      optPaneSetOptions: optPaneSetOptions,
+      optPaneSetInitialValue: optPaneSetInitialValue,
+      optPaneGetMessage: optPaneGetMessage,
+      optPaneSetMessage: optPaneSetMessage,
+      optPaneGetMessageType: optPaneGetMessageType,
+      optPaneSetMessageType: optPaneSetMessageType,
+      optPaneGetOptionType: optPaneGetOptionType,
+      optPaneSetOptionType: optPaneSetOptionType,
+      uiMgrGet: uiMgrGet,
+      uiMgrGet2: uiMgrGet2,
+      uiMgrGetBoolean: uiMgrGetBoolean,
+      uiMgrGetBoolean2: uiMgrGetBoolean2,
+      uiMgrGetInt: uiMgrGetInt,
+      uiMgrGetInt2: uiMgrGetInt2,
+      uiMgrGetString: uiMgrGetString,
+      uiMgrGetString2: uiMgrGetString2,
+      uiMgrGetColor: uiMgrGetColor,
+      uiMgrGetColor2: uiMgrGetColor2,
+      uiMgrGetFont: uiMgrGetFont,
+      uiMgrGetFont2: uiMgrGetFont2,
+      uiMgrGetIcon: uiMgrGetIcon,
+      uiMgrGetIcon2: uiMgrGetIcon2,
+      uiMgrGetBorder: uiMgrGetBorder,
+      uiMgrGetBorder2: uiMgrGetBorder2,
+      uiMgrPut: uiMgrPut,
+      uiMgrGetDefaults: uiMgrGetDefaults,
+      uiMgrGetInstalledLookAndFeels: uiMgrGetInstalledLookAndFeels,
+      uiMgrGetLookAndFeel: uiMgrGetLookAndFeel,
+      uiMgrSetLookAndFeelS: uiMgrSetLookAndFeelS,
+      uiMgrSetLookAndFeelC: uiMgrSetLookAndFeelC,
+      uiMgrGetSystemLookAndFeelClassName: uiMgrGetSystemLookAndFeelClassName,
+      uiMgrGetCrossPlatformLookAndFeelClassName: uiMgrGetCrossPlatformLookAndFeelClassName,
+      borderLayoutInit: borderLayoutInit,
+      borderLayoutInit0: borderLayoutInit0,
+      borderLayoutGetHgap: borderLayoutGetHgap,
+      borderLayoutGetVgap: borderLayoutGetVgap,
+      borderLayoutSetHgap: borderLayoutSetHgap,
+      borderLayoutSetVgap: borderLayoutSetVgap,
+      borderLayoutToString: borderLayoutToString,
+      chooserInit: chooserInit,
+      chooserInitPath: chooserInitPath,
+      chooserInitFile: chooserInitFile,
+      chooserShowOpenDialog: chooserShowOpenDialog,
+      chooserShowSaveDialog: chooserShowSaveDialog,
+      chooserShowDialog: chooserShowDialog,
+      chooserGetSelectedFile: chooserGetSelectedFile,
+      chooserSetSelectedFile: chooserSetSelectedFile,
+      chooserGetSelectedFiles: chooserGetSelectedFiles,
+      chooserSetSelectedFiles: chooserSetSelectedFiles,
+      chooserGetCurrentDirectory: chooserGetCurrentDirectory,
+      chooserSetCurrentDirectory: chooserSetCurrentDirectory,
+      chooserGetFileFilter: chooserGetFileFilter,
+      chooserSetFileFilter: chooserSetFileFilter,
+      chooserGetFileSelectionMode: chooserGetFileSelectionMode,
+      chooserSetFileSelectionMode: chooserSetFileSelectionMode,
+      chooserIsMultiSelectionEnabled: chooserIsMultiSelectionEnabled,
+      chooserSetMultiSelectionEnabled: chooserSetMultiSelectionEnabled,
+      chooserGetDialogTitle: chooserGetDialogTitle,
+      chooserSetDialogTitle: chooserSetDialogTitle,
+      chooserGetDialogType: chooserGetDialogType,
+      chooserSetDialogType: chooserSetDialogType,
+      chooserApproveSelection: chooserApproveSelection,
+      chooserCancelSelection: chooserCancelSelection,
+      chooserRescanCurrentDirectory: chooserRescanCurrentDirectory,
+      chooserSetFileView: chooserSetFileView,
+      chooserEnsuredSelectedFileIsValid: chooserEnsuredSelectedFileIsValid,
+      chooserGetAccessory: chooserGetAccessory,
+      chooserSetAccessory: chooserSetAccessory,
+      fnFilterInit: fnFilterInit,
+      fnFilterInitDesc: fnFilterInitDesc,
+      fnFilterAccept: fnFilterAccept,
+      fnFilterGetDescription: fnFilterGetDescription,
+      fnFilterGetExtensions: fnFilterGetExtensions,
+      fnFilterSetExtensions: fnFilterSetExtensions,
+      fnFilterSetDescription: fnFilterSetDescription,
+      swingIsEventDispatchThread: swingIsEventDispatchThread,
+      colorInit: colorInit,
+      colorInitRGB: colorInitRGB,
+      colorInitF: colorInitF,
+      colorInitF4: colorInitF4,
+      colorGetRGB: colorGetRGB,
+      colorGetRed: colorGetRed,
+      colorGetGreen: colorGetGreen,
+      colorGetBlue: colorGetBlue,
+      colorGetAlpha: colorGetAlpha,
+      colorBrighter: colorBrighter,
+      colorDarker: colorDarker,
+      colorEquals: colorEquals,
+      colorHashCode: colorHashCode,
+      colorToString: colorToString,
+      colorGetHSBColor: colorGetHSBColor,
+      colorDecode: colorDecode,
+      colorGetColor: colorGetColor,
+      colorGetColorDef: colorGetColorDef,
+      oosInit: oosInit,
+      oosWriteObject: oosWriteObject,
+      oosWriteInt: oosWriteInt,
+      oosWriteLong: oosWriteLong,
+      oosWriteDouble: oosWriteDouble,
+      oosWriteFloat: oosWriteFloat,
+      oosWriteBoolean: oosWriteBoolean,
+      oosWriteByte: oosWriteByte,
+      oosWriteChar: oosWriteChar,
+      oosWriteShort: oosWriteShort,
+      oosWrite: oosWrite,
+      oosWriteBytes: oosWriteBytes,
+      oosWriteUTF: oosWriteUTF,
+      oosFlush: oosFlush,
+      oosClose: oosClose,
+      oosReset: oosReset,
+      oisInit: oisInit,
+      oisReadObject: oisReadObject,
+      oisReadInt: oisReadInt,
+      oisReadLong: oisReadLong,
+      oisReadDouble: oisReadDouble,
+      oisReadFloat: oisReadFloat,
+      oisReadBoolean: oisReadBoolean,
+      oisReadByte: oisReadByte,
+      oisReadChar: oisReadChar,
+      oisReadShort: oisReadShort,
+      oisRead: oisRead,
+      oisReadBytes: oisReadBytes,
+      oisReadUTF: oisReadUTF,
+      oisAvailable: oisAvailable,
+      oisClose: oisClose,
+      oisSkip: oisSkip,
+      oisMark: oisMark,
+      oisResetMark: oisResetMark,
+      oisMarkSupported: oisMarkSupported,
+      rectInit: rectInit,
+      rectInit4: rectInit4,
+      rectInitRect: rectInitRect,
+      rectInitPD: rectInitPD,
+      rectInitPt: rectInitPt,
+      rectToString: rectToString,
+      rectEquals: rectEquals,
+      rectHashCode: rectHashCode,
+      rectGetSize: rectGetSize,
+      rectGetLocation: rectGetLocation,
+      rectGetBounds: rectGetBounds,
+      rectGetCenterPoint: rectGetCenterPoint,
+      rectSetBounds4: rectSetBounds4,
+      rectSetBoundsRect: rectSetBoundsRect,
+      rectSetLocationXY: rectSetLocationXY,
+      rectSetLocationPt: rectSetLocationPt,
+      rectSetSizeWH: rectSetSizeWH,
+      rectSetSizeDim: rectSetSizeDim,
+      rectTranslate: rectTranslate,
+      rectGrow: rectGrow,
+      rectContainsXY: rectContainsXY,
+      rectContainsPt: rectContainsPt,
+      rectContainsRect: rectContainsRect,
+      rectIntersects: rectIntersects,
+      rectUnion: rectUnion,
+      rectIntersection: rectIntersection,
+      rectAddPt: rectAddPt,
+      rectAddRect: rectAddRect,
+      rectIsEmpty: rectIsEmpty,
+      rectGetX: rectGetX,
+      rectGetY: rectGetY,
+      rectGetWidthD: rectGetWidthD,
+      rectGetHeightD: rectGetHeightD,
+      rectGetMinX: rectGetMinX,
+      rectGetMinY: rectGetMinY,
+      rectGetMaxX: rectGetMaxX,
+      rectGetMaxY: rectGetMaxY,
+      rectGetCenterX: rectGetCenterX,
+      rectGetCenterY: rectGetCenterY,
+      rectOutOfBounds: rectOutOfBounds,
+      insetsInit4: insetsInit4,
+      insetsInit0: insetsInit0,
+      insetsToString: insetsToString,
+      insetsClone: insetsClone,
+      compGetInsets: compGetInsets,
+      iconGetWidth: iconGetWidth,
+      iconGetHeight: iconGetHeight,
+      iconPaint: iconPaint,
+      bufImgInitCM: bufImgInitCM,
+      bufImgGetWidthObs: bufImgGetWidthObs,
+      bufImgGetHeightObs: bufImgGetHeightObs,
+      bufImgGetSource: bufImgGetSource,
+      bufImgGetPropNames: bufImgGetPropNames,
+      bufImgGetProp: bufImgGetProp,
+      bufImgIsAlphaPremult: bufImgIsAlphaPremult,
+      bufImgScale: bufImgScale,
+      bufImgPrepare: bufImgPrepare,
+      bufImgGetDataRect: bufImgGetDataRect,
+      compRequestFocusW: compRequestFocusW,
+      compSetFocusable: compSetFocusable,
+      compSetFont: compSetFont,
+      compRepaintJ: compRepaintJ,
+      compRepaintJArgs: compRepaintJArgs,
+      gfxDrawStringF: gfxDrawStringF,
+      gfxDrawPolygonObj: gfxDrawPolygonObj,
+      gfxFillPolygonObj: gfxFillPolygonObj,
+      gfxDrawRenderedImageObs: gfxDrawRenderedImageObs,
+      gfxRotate: gfxRotate,
+      gfxRotateXY: gfxRotateXY,
+      gfxScale: gfxScale,
+      gfxShear: gfxShear,
+      gfxTransform: gfxTransform,
+      gfxSetComposite: gfxSetComposite,
+      gfxSetPaint: gfxSetPaint,
+      gfxFillShape: gfxFillShape,
+      gfxDrawShape: gfxDrawShape,
+      optPaneInit: optPaneInit,
+      optPaneInitMsg: optPaneInitMsg,
+      optPaneInitMsgType: optPaneInitMsgType,
+      optPaneInitMsgTypeT: optPaneInitMsgTypeT,
+      optPaneInitFull: optPaneInitFull,
+      optPaneShowMsg4: optPaneShowMsg4,
+      optPaneShowInput4: optPaneShowInput4,
+      lafInfoGetName: lafInfoGetName,
+      lafInfoGetClassName: lafInfoGetClassName,
+      blAdd: blAdd,
+      blMinSize: blMinSize,
+      blPrefSize: blPrefSize,
+      chooserInitView: chooserInitView,
+      chooserGetFileView: chooserGetFileView,
+      chooserGetUI: chooserGetUI,
+      chooserGetUIClassID: chooserGetUIClassID,
+      chooserGetAcceptAll: chooserGetAcceptAll,
+      swingValueOfBool: swingValueOfBool,
+      swingConvertPointXY: swingConvertPointXY,
+      swingIdentityPoint1st: swingIdentityPoint1st,
+      swingIdentityPoint2nd: swingIdentityPoint2nd,
+      swingGetWindowAncestor: swingGetWindowAncestor,
+      colorInitRGBA: colorInitRGBA,
+      colorInitHSB4: colorInitHSB4,
+      colorInitHex: colorInitHex,
+      colorHSBtoRGB: colorHSBtoRGB,
+      colorRGBtoHSB: colorRGBtoHSB,
+      colorGetColorSpace: colorGetColorSpace,
+      colorGetComponents: colorGetComponents,
+      colorGetRGBComponents: colorGetRGBComponents,
+      colorGetRGBColorComponents: colorGetRGBColorComponents,
+      colorGetRGBColorComponentsCS: colorGetRGBColorComponentsCS,
+      colorGetTransparency: colorGetTransparency,
+      rectInitDim: rectInitDim,
+      rectSetRectD: rectSetRectD,
+      rectSetRectR2D: rectSetRectR2D,
+      rectContainsDD: rectContainsDD,
+      oosWriteArr: oosWriteArr,
+      oosWriteChars: oosWriteChars,
+      oosWriteBytesStr: oosWriteBytesStr,
+      oisReadUnsignedByte: oisReadUnsignedByte,
+      oisReadUnsignedShort: oisReadUnsignedShort,
+      oisReadArr: oisReadArr,
+      oisReadFully: oisReadFully,
+      oisReadFully3: oisReadFully3,
+      affineInit: affineInit,
+      affineInit6D: affineInit6D,
+      affineInit4F: affineInit4F,
+      affineInit2D: affineInit2D,
+      affineInit2F: affineInit2F,
+      affineSetIdentity: affineSetIdentity,
+      affineSetToScale: affineSetToScale,
+      affineSetToScaleF: affineSetToScaleF,
+      affineSetToTranslation: affineSetToTranslation,
+      affineSetToTranslationF: affineSetToTranslationF,
+      affineSetToRotation: affineSetToRotation,
+      affineSetToRotationXY: affineSetToRotationXY,
+      affineSetToShear: affineSetToShear,
+      affineRotate: affineRotate,
+      affineRotateXY: affineRotateXY,
+      affineScale: affineScale,
+      affineShear: affineShear,
+      affineTranslate: affineTranslate,
+      affineTranslateF: affineTranslateF,
+      affineConcatenate: affineConcatenate,
+      affinePremultiply: affinePremultiply,
+      affineCreateConcatenation: affineCreateConcatenation,
+      affineInverse: affineInverse,
+      affineCreateInverse: affineCreateInverse,
+      affineDeterminant: affineDeterminant,
+      affineGetScaleX: affineGetScaleX,
+      affineGetScaleY: affineGetScaleY,
+      affineGetShearX: affineGetShearX,
+      affineGetShearY: affineGetShearY,
+      affineGetTranslateX: affineGetTranslateX,
+      affineGetTranslateY: affineGetTranslateY,
+      affineCreateTranslationD: affineCreateTranslationD,
+      affineCreateTranslationF: affineCreateTranslationF,
+      affineCreateRotationD: affineCreateRotationD,
+      affineCreateRotationXY: affineCreateRotationXY,
+      affineCreateScale: affineCreateScale,
+      affineCreateShear: affineCreateShear,
+      affineClone: affineClone,
+      affineToString: affineToString,
+      affineIsIdentity: affineIsIdentity,
     };
   }
 
@@ -2600,7 +4915,7 @@ self.onmessage = async function (e) {
     var hooks = { write: function (t, isErr) { self.postMessage({ type: "output", text: t, isErr: !!isErr }); } };
     if (typeof data.socketGateway === "string" && data.socketGateway) self.__JAR2WASM_SOCKET_GATEWAY__ = data.socketGateway;
     if (typeof data.socketGatewayToken === "string" && data.socketGatewayToken) self.__JAR2WASM_SOCKET_GATEWAY_TOKEN__ = data.socketGatewayToken;
-    var result = await self.Jar2WasmRuntime.instantiate(data.wasm, { hooks: hooks, classNames: data.classNames || [] });
+    var result = await self.Jar2WasmRuntime.instantiate(data.wasm, { hooks: hooks, classNames: data.classNames || [], serialMeta: data.serialMeta || {} });
     var exportsObj = result.instance.exports;
     var entry = exportsObj.run || exportsObj.main || exportsObj._start || exportsObj.start;
     if (typeof entry !== "function") throw new Error("Module exports no callable entry point (run/main/_start)");

@@ -97,7 +97,7 @@ describe("API compatibility database", () => {
     expect(cats.some((c) => c.startsWith("Date & time"))).toBe(true);
     expect(cats.some((c) => c.startsWith("Regular expressions"))).toBe(true);
     expect(cats.some((c) => c.startsWith("Java serialization"))).toBe(true);
-    expect(r.apiFindings.some((f) => f.severity === "blocker" && f.api.includes("ObjectOutputStream"))).toBe(true);
+    expect(r.apiFindings.some((f) => f.severity === "warning" && f.api.includes("ObjectOutputStream"))).toBe(true);
   });
 });
 

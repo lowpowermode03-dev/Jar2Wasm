@@ -34,6 +34,8 @@ export const SAMPLE_GROUPS: SampleGroup[] = [
       { name: "httpdemo.jar", title: "Live HTTP bridge", desc: "URL.openConnection over synchronous XHR: POST-less GET, headers, error stream on HTTP >= 400. Needs a reachable HTTP server at runtime.", expect: "B" },
       { name: "sockdemo.jar", title: "Raw TCP via socket gateway", desc: "java.net.Socket through gateway/socket-gateway.mjs (Config → Networking). Without a gateway it fails loudly with a catchable SocketException.", expect: "B" },
       { name: "entryfallback.jar", title: "Entry-point fallback", desc: "Only a package-private static main(String[]): still detected as the entry point (public mains preferred).", expect: "B" },
+      { name: "guisubset.jar", title: "Headless AWT/Swing subset", desc: "BufferedImage pixels, Canvas/Graphics drawing, Color/Rectangle/Insets/AffineTransform, MouseInfo/PointerInfo/Robot, BorderLayout, JOptionPane/UIManager/SwingUtilities, JFileChooser/FileNameExtensionFilter.", expect: "B" },
+      { name: "serdemo.jar", title: "Java serialization subset", desc: "ObjectOutputStream/ObjectInputStream round-trip with real AC ED wire format over ByteArrayOutputStream.", expect: "B" },
     ],
   },
   {
@@ -57,8 +59,8 @@ export const SAMPLE_GROUPS: SampleGroup[] = [
     label: "Honest edge cases",
     samples: [
       { name: "native.jar", title: "Native methods + JNI lib", desc: "Unsupported by design: coverage refuses, strategy D explains.", expect: "D" },
-      { name: "apis.jar", title: "Unsupported JDK APIs", desc: "java.util.Date, regex, ObjectOutputStream — blockers reported precisely.", expect: "D" },
-      { name: "besteffort.jar", title: "Best-effort conversion demo", desc: "Strict mode refuses (Robot, Files); enable Config → Best-effort to convert with labeled runtime stubs instead.", expect: "D" },
+      { name: "apis.jar", title: "Unsupported JDK APIs", desc: "java.util.Date and regex remain unsupported (blockers). Serialization is implemented (warning).", expect: "D" },
+      { name: "besteffort.jar", title: "Best-effort conversion demo", desc: "Strict mode refuses (Frame, Files); enable Config → Best-effort to convert with labeled runtime stubs instead.", expect: "D" },
       { name: "invalid.jar", title: "Corrupt archive", desc: "Not a ZIP at all: rejected by the security scan before extraction.", expect: "rejected" },
     ],
   },

@@ -90,7 +90,7 @@ async function runWithTsHost(translated: TranslateResult): Promise<string> {
   const host = createHost(
     () => holder.memory!,
     { write: (t, isErr) => { if (!isErr) out += t; } },
-    { classNames: translated.classNames }
+    { classNames: translated.classNames, serialMeta: translated.serialMeta }
   );
   const { instance } = await WebAssembly.instantiate(translated.wasm as BufferSource, { env: host });
   holder.memory = instance.exports.memory as WebAssembly.Memory;
@@ -114,7 +114,7 @@ async function runWithGeneratedRuntime(translated: TranslateResult, gatewayUrl?:
   const host = rt.createHost(
     () => holder.memory,
     { write: (t: string, isErr: boolean) => { if (!isErr) out += t; } },
-    { classNames: translated.classNames }
+    { classNames: translated.classNames, serialMeta: translated.serialMeta }
   );
   const { instance } = await WebAssembly.instantiate(translated.wasm as BufferSource, { env: host });
   holder.memory = instance.exports.memory as WebAssembly.Memory;
@@ -320,7 +320,7 @@ describe("besteffort.jar (best-effort conversion with labeled stubs)", () => {
     const coverage = assessTranslation(ctx, report.mainClass!);
     expect(coverage.ok).toBe(false);
     const text = coverage.reasons.map((r) => r.where + r.reason).join(" ");
-    expect(text).toContain("Robot");
+    expect(text).toContain("Frame");
   });
 
   it("converts in best-effort mode and records the stubs", async () => {
@@ -329,7 +329,7 @@ describe("besteffort.jar (best-effort conversion with labeled stubs)", () => {
     const coverage = assessTranslation(ctx, report.mainClass!, "main", "([Ljava/lang/String;)V", { bestEffort: true });
     expect(coverage.ok).toBe(true);
     expect(coverage.stubs.length).toBeGreaterThanOrEqual(2);
-    expect(coverage.stubs.some((s) => s.includes("Robot"))).toBe(true);
+    expect(coverage.stubs.some((s) => s.includes("Frame"))).toBe(true);
     expect(coverage.stubs.some((s) => s.includes("readAllBytes"))).toBe(true);
   });
 
@@ -372,7 +372,7 @@ describe("besteffort.jar (best-effort conversion with labeled stubs)", () => {
     expect(result.project.files.has("gateway/socket-gateway.mjs")).toBe(true);
     const reportJson = JSON.parse(fileText(result.project.files, "diagnostics/compatibility-report.json"));
     expect(reportJson.coverage.stubs.length).toBeGreaterThanOrEqual(2);
-    expect(reportJson.coverage.stubs.some((x: string) => x.includes("Robot"))).toBe(true);
+    expect(reportJson.coverage.stubs.some((x: string) => x.includes("Frame"))).toBe(true);
   });
 });
 

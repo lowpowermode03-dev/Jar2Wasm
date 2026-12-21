@@ -25,6 +25,40 @@ export interface UpdateEntry {
 
 export const UPDATES: UpdateEntry[] = [
   {
+    id: "v1-2-0-headless-gui-serialization",
+    version: "1.2.0",
+    date: "2026-12-21",
+    title: "Headless AWT/Swing + Java serialization subset",
+    codename: "Fourteen blockers, retired",
+    kind: "minor",
+    summary:
+      "The 14 hard blockers from real-world JAR profiles — BufferedImage, Canvas, MouseInfo, PointerInfo, Robot, JOptionPane, UIManager, BorderLayout, Graphics, JFileChooser, FileNameExtensionFilter, SwingUtilities, and both serialization streams — are implemented as a real headless subset in both hosts (~440 new host imports). GUI and serialization findings drop from blockers to warnings, three new samples prove oracle-verbatim behavior, and the reader even consumes genuine JVM serialization streams byte-for-byte.",
+    highlights: [
+      "BufferedImage + Graphics rasterizer: in-memory pixel buffers with getRGB/setRGB (single + array forms), TYPE_* constants, raster/color-model shells, scaled copies, and a Graphics implementation (lines, rects, ovals, arcs, polygons, drawImage with clipping/translation/color) that paints into the image so pixels read back exactly like a JVM — guisubset.jar output is oracle-verbatim.",
+      "Canvas/Component/Container state + BorderLayout: bounds, size, location, colors, children, and layout() honoring NORTH/SOUTH/EAST/WEST/CENTER regions with hgap/vgap. BorderLayout's region constants are pseudo string statics allocated as real String data (getstatic NORTH prints \"North\" exactly like a JVM).",
+      "AWT value classes completed: Color (RGB/HSB/HSL construction, decode, getColor), full Rectangle geometry, Insets, and complete AffineTransform math (rotate/scale/shear/concat/invert/determinant) stored in guest memory.",
+      "Device APIs go synthetic instead of throwing: MouseInfo reports 1 button and a pointer at (0,0) on device 0; Robot captures a blank BufferedImage and black pixels; neither raises HeadlessException/AWTException in the browser runtime (headless.jar documents and tests the exact values).",
+      "Swing headless subset: JOptionPane dialogs answer YES_OPTION / empty input without showing UI and keep value/options/message state; UIManager is a real defaults store (put/get with unboxing, Metal/Nimbus look-and-feel rows); JFileChooser + FileNameExtensionFilter track selected file/filter/mode; SwingUtilities.invokeLater runs the Runnable synchronously (the runtime is single-threaded) and isEventDispatchThread is always true.",
+      "Java serialization subset with the real wire format: AC ED header, TC_OBJECT/CLASSDESC/STRING/LONGSTRING/ARRAY/NULL/REFERENCE with handle tables, MUTF-8 strings, boxed primitives, BigInteger synthesis, and TC_BLOCKDATA buffering for top-level primitives — streams are byte-size-identical to OpenJDK for plain data classes (serdemo.jar prints the same 121-byte size and magic). Field metadata (serialMeta: own fields + super chain, superclass-first flattening in the host) is emitted by the translator and plumbed through the preview worker, generated runtime.json, and both hosts.",
+      "Interop both ways we can honestly claim: our ObjectInputStream reads genuine JVM-produced streams (serread.jar embeds the exact 121 OpenJDK bytes, including JVM field ordering and a computed serialVersionUID, and reads the object back verbatim). Analyzer and API database reclassified: all 14 former blockers are now warnings with precise subset notes, and apidb marks the implemented classes hosted.",
+      "Dual-host parity held the whole way: every new import is implemented identically in lib/host.ts and lib/runtimeTemplate.ts, guarded by tests/hostsync.test.ts plus 16 new tests in tests/guisubset.test.ts (oracle-verbatim GUI output, serialization round-trip + stream size, JVM-byte read-back, synthetic device values). Full suite: 139/139.",
+    ],
+    fixes: [
+      "Coverage now accepts dispatch plans: SwingUtilities.invokeLater/invokeAndWait enqueue every guest Runnable implementor so emit can build real dispatch groups (previously: 'Static call could not be resolved'); noop and printlnObject static plans are accepted too.",
+      "Byte-array typecode corrected from 4 to 8 (the JVM newarray code for byte) in both hosts' allocByteArrayFromJs — a latent interop bug since the networking wave.",
+      "baosInit actually creates the ByteArrayOutputStream record now; previously an ObjectOutputStream drain lazily created a FileOutputStream record at the same pointer and size() crashed reading .bytes.length.",
+      "Descriptor corrections found by the JVM oracle: BufferedImage.setRGB is (III)V (was mis-keyed (IIII)V), the (III)V BufferedImage constructor is classified, and FileNameExtensionFilter's ctor is the real (String, String[]) varargs form in translator + both hosts.",
+      "ObjectInputStream float/double classdata reads used little-endian getters after big-endian assembly (2.5 round-tripped as 5.375E-321); fixed in both hosts. JFileChooser.getSelectedFile() now returns null until a file is set, matching the JVM (it previously invented a default file).",
+      "The best-effort sample fixture switched its stub demo from java.awt.Robot (implemented in this release) to java.awt.Frame, keeping the labeled-stub demonstration honest; docs/tests updated to match.",
+    ],
+    limits: [
+      "No real windows, dialogs, or text rendering: Graphics text drawing is a no-op, 2D transform/stroke/hint setters are accepted but not applied to rasterization, and JOptionPane/JFileChooser show nothing (documented headless defaults instead).",
+      "Serialization covers plain field-based Serializable classes only: custom writeObject/readObject/readResolve, enums, and Externalizable are not honored. Our writer emits serialVersionUID 0, so a stock JVM would reject our streams on SUID mismatch (our reader accepts genuine JVM streams and ignores their SUID). Stream field order follows translator layout, not the JVM's sorted order — same byte count, same round-trip.",
+      "Device surfaces are synthetic: Robot screen capture is a blank image and MouseInfo a static pointer. Code that branches on real screen pixels or multi-button mice will see the documented constants (0,0 / device 0 / 1 button / black), never live hardware state.",
+    ],
+    tags: ["awt", "swing", "headless-gui", "bufferedimage", "graphics", "serialization", "object-streams", "interop"],
+  },
+  {
     id: "v1-1-0-gateway-for-everyone",
     version: "1.1.0",
     date: "2026-12-21",

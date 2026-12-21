@@ -110,6 +110,24 @@ export const CLASS_IDS = {
   HTTP_URL_CONNECTION: 75,
   INPUT_STREAM: 76,
   OUTPUT_STREAM: 77,
+  BUFFERED_IMAGE: 78,
+  CANVAS: 79,
+  GRAPHICS: 80,
+  MOUSE_INFO: 81,
+  POINTER_INFO: 82,
+  ROBOT: 83,
+  JOPTION_PANE: 84,
+  UIMANAGER: 85,
+  BORDER_LAYOUT: 86,
+  JFILE_CHOOSER: 87,
+  FILE_NAME_EXTENSION_FILTER: 88,
+  SWING_UTILITIES: 89,
+  COLOR: 90,
+  OBJECT_OUTPUT_STREAM: 92,
+  OBJECT_INPUT_STREAM: 93,
+  INSETS: 94,
+  RECTANGLE: 95,
+  AFFINE_TRANSFORM: 96,
   ARRAY: -1,
 } as const;
 
@@ -187,6 +205,24 @@ const PSEUDO_SUPER: Record<string, string[]> = {
   "java/net/InetSocketAddress": ["java/net/SocketAddress", "java/lang/Object"],
   "java/net/URLConnection": ["java/lang/Object"],
   "java/net/HttpURLConnection": ["java/net/URLConnection", "java/lang/Object"],
+  "java/awt/image/BufferedImage": ["java/awt/Image", "java/lang/Object"],
+  "java/awt/Canvas": ["java/awt/Component", "java/awt/Container", "java/lang/Object"],
+  "java/awt/Graphics": ["java/lang/Object"],
+  "java/awt/MouseInfo": ["java/lang/Object"],
+  "java/awt/PointerInfo": ["java/lang/Object"],
+  "java/awt/Robot": ["java/lang/Object"],
+  "javax/swing/JOptionPane": ["javax/swing/JComponent", "java/awt/Container", "java/lang/Object"],
+  "javax/swing/UIManager": ["java/lang/Object"],
+  "javax/swing/JFileChooser": ["javax/swing/JComponent", "java/awt/Container", "java/lang/Object"],
+  "javax/swing/filechooser/FileNameExtensionFilter": ["javax/swing/filechooser/FileFilter", "java/lang/Object"],
+  "javax/swing/SwingUtilities": ["java/lang/Object"],
+  "java/awt/Color": ["java/lang/Object"],
+  "java/awt/BorderLayout": ["java/lang/Object"],
+  "java/io/ObjectOutputStream": ["java/io/OutputStream", "java/io/FilterOutputStream", "java/lang/Object"],
+  "java/io/ObjectInputStream": ["java/io/InputStream", "java/lang/Object"],
+  "java/awt/Insets": ["java/lang/Object"],
+  "java/awt/Rectangle": ["java/awt/Rectangle2D", "java/lang/Object"],
+  "java/awt/geom/AffineTransform": ["java/lang/Object"],
 };
 
 const PSEUDO_INTERFACES: Record<string, string[]> = {
@@ -312,6 +348,24 @@ const PSEUDO_SIZE: Record<string, number> = {
   "java/net/InetSocketAddress": 16,
   "java/net/URLConnection": 16,
   "java/net/HttpURLConnection": 16,
+  "java/awt/image/BufferedImage": 16,
+  "java/awt/Canvas": 16,
+  "java/awt/Graphics": 16,
+  "java/awt/MouseInfo": 16,
+  "java/awt/PointerInfo": 16,
+  "java/awt/Robot": 16,
+  "javax/swing/JOptionPane": 16,
+  "javax/swing/UIManager": 16,
+  "javax/swing/JFileChooser": 16,
+  "javax/swing/filechooser/FileNameExtensionFilter": 16,
+  "javax/swing/SwingUtilities": 16,
+  "java/awt/Color": 16,
+  "java/awt/BorderLayout": 16,
+  "java/io/ObjectOutputStream": 16,
+  "java/io/ObjectInputStream": 16,
+  "java/awt/Insets": 32,
+  "java/awt/Rectangle": 32,
+  "java/awt/geom/AffineTransform": 56,
 };
 
 const PSEUDO_CLASS_OF: Record<string, number> = {
@@ -392,6 +446,24 @@ const PSEUDO_CLASS_OF: Record<string, number> = {
   "java/net/InetSocketAddress": CLASS_IDS.INET_SOCKET_ADDRESS,
   "java/net/URLConnection": CLASS_IDS.URL_CONNECTION,
   "java/net/HttpURLConnection": CLASS_IDS.HTTP_URL_CONNECTION,
+  "java/awt/image/BufferedImage": CLASS_IDS.BUFFERED_IMAGE,
+  "java/awt/Canvas": CLASS_IDS.CANVAS,
+  "java/awt/Graphics": CLASS_IDS.GRAPHICS,
+  "java/awt/MouseInfo": CLASS_IDS.MOUSE_INFO,
+  "java/awt/PointerInfo": CLASS_IDS.POINTER_INFO,
+  "java/awt/Robot": CLASS_IDS.ROBOT,
+  "javax/swing/JOptionPane": CLASS_IDS.JOPTION_PANE,
+  "javax/swing/UIManager": CLASS_IDS.UIMANAGER,
+  "javax/swing/JFileChooser": CLASS_IDS.JFILE_CHOOSER,
+  "javax/swing/filechooser/FileNameExtensionFilter": CLASS_IDS.FILE_NAME_EXTENSION_FILTER,
+  "javax/swing/SwingUtilities": CLASS_IDS.SWING_UTILITIES,
+  "java/awt/Color": CLASS_IDS.COLOR,
+  "java/awt/BorderLayout": CLASS_IDS.BORDER_LAYOUT,
+  "java/io/ObjectOutputStream": CLASS_IDS.OBJECT_OUTPUT_STREAM,
+  "java/io/ObjectInputStream": CLASS_IDS.OBJECT_INPUT_STREAM,
+  "java/awt/Insets": CLASS_IDS.INSETS,
+  "java/awt/Rectangle": CLASS_IDS.RECTANGLE,
+  "java/awt/geom/AffineTransform": CLASS_IDS.AFFINE_TRANSFORM,
 };
 
 
@@ -473,6 +545,24 @@ export const PSEUDO_ID_MAP: Record<string, number> = {
   "java/net/InetSocketAddress": CLASS_IDS.INET_SOCKET_ADDRESS,
   "java/net/URLConnection": CLASS_IDS.URL_CONNECTION,
   "java/net/HttpURLConnection": CLASS_IDS.HTTP_URL_CONNECTION,
+  "java/awt/image/BufferedImage": CLASS_IDS.BUFFERED_IMAGE,
+  "java/awt/Canvas": CLASS_IDS.CANVAS,
+  "java/awt/Graphics": CLASS_IDS.GRAPHICS,
+  "java/awt/MouseInfo": CLASS_IDS.MOUSE_INFO,
+  "java/awt/PointerInfo": CLASS_IDS.POINTER_INFO,
+  "java/awt/Robot": CLASS_IDS.ROBOT,
+  "javax/swing/JOptionPane": CLASS_IDS.JOPTION_PANE,
+  "javax/swing/UIManager": CLASS_IDS.UIMANAGER,
+  "javax/swing/JFileChooser": CLASS_IDS.JFILE_CHOOSER,
+  "javax/swing/filechooser/FileNameExtensionFilter": CLASS_IDS.FILE_NAME_EXTENSION_FILTER,
+  "javax/swing/SwingUtilities": CLASS_IDS.SWING_UTILITIES,
+  "java/awt/Color": CLASS_IDS.COLOR,
+  "java/awt/BorderLayout": CLASS_IDS.BORDER_LAYOUT,
+  "java/io/ObjectOutputStream": CLASS_IDS.OBJECT_OUTPUT_STREAM,
+  "java/io/ObjectInputStream": CLASS_IDS.OBJECT_INPUT_STREAM,
+  "java/awt/Insets": CLASS_IDS.INSETS,
+  "java/awt/Rectangle": CLASS_IDS.RECTANGLE,
+  "java/awt/geom/AffineTransform": CLASS_IDS.AFFINE_TRANSFORM,
 };
 
 export const OUT_PTR = 8;
@@ -528,6 +618,83 @@ export const PSEUDO_INT_STATICS: Record<string, number> = {
   "java/net/HttpURLConnection.HTTP_UNAVAILABLE": 503,
   "java/net/HttpURLConnection.HTTP_GATEWAY_TIMEOUT": 504,
   "java/net/HttpURLConnection.HTTP_VERSION": 505,
+  "java/awt/image/BufferedImage.TYPE_CUSTOM": 0,
+  "java/awt/image/BufferedImage.TYPE_INT_RGB": 1,
+  "java/awt/image/BufferedImage.TYPE_INT_ARGB": 2,
+  "java/awt/image/BufferedImage.TYPE_INT_ARGB_PRE": 3,
+  "java/awt/image/BufferedImage.TYPE_INT_BGR": 4,
+  "java/awt/image/BufferedImage.TYPE_3BYTE_BGR": 5,
+  "java/awt/image/BufferedImage.TYPE_4BYTE_ABGR": 6,
+  "java/awt/image/BufferedImage.TYPE_4BYTE_ABGR_PRE": 7,
+  "java/awt/image/BufferedImage.TYPE_USHORT_565_RGB": 8,
+  "java/awt/image/BufferedImage.TYPE_USHORT_555_RGB": 9,
+  "java/awt/image/BufferedImage.TYPE_BYTE_GRAY": 10,
+  "java/awt/image/BufferedImage.TYPE_USHORT_GRAY": 11,
+  "java/awt/image/BufferedImage.TYPE_BYTE_BINARY": 12,
+  "javax/swing/JOptionPane.DEFAULT_OPTION": -1,
+  "javax/swing/JOptionPane.YES_NO_OPTION": 0,
+  "javax/swing/JOptionPane.YES_NO_CANCEL_OPTION": 1,
+  "javax/swing/JOptionPane.OK_CANCEL_OPTION": 2,
+  "javax/swing/JOptionPane.OK_OPTION": 0,
+  "javax/swing/JOptionPane.CANCEL_OPTION": 2,
+  "javax/swing/JOptionPane.YES_OPTION": 0,
+  "javax/swing/JOptionPane.NO_OPTION": 1,
+  "javax/swing/JOptionPane.CLOSED_OPTION": -1,
+  "javax/swing/JOptionPane.ERROR_MESSAGE": 0,
+  "javax/swing/JOptionPane.INFORMATION_MESSAGE": 1,
+  "javax/swing/JOptionPane.WARNING_MESSAGE": 2,
+  "javax/swing/JOptionPane.QUESTION_MESSAGE": 3,
+  "javax/swing/JOptionPane.PLAIN_MESSAGE": -1,
+  "javax/swing/JOptionPane.DEFAULT_ICON": -1,
+  "javax/swing/JOptionPane.INFORMATION_DIALOG": 1,
+  "javax/swing/JFileChooser.CANCEL_OPTION": 1,
+  "javax/swing/JFileChooser.APPROVE_OPTION": 0,
+  "javax/swing/JFileChooser.ERROR_OPTION": -1,
+  "javax/swing/JFileChooser.FILES_ONLY": 0,
+  "javax/swing/JFileChooser.DIRECTORIES_ONLY": 1,
+  "javax/swing/JFileChooser.FILES_AND_DIRECTORIES": 2,
+  "javax/swing/JFileChooser.CUSTOM_DIALOG": 2,
+  "javax/swing/JFileChooser.OPEN_DIALOG": 0,
+  "javax/swing/JFileChooser.SAVE_DIALOG": 1,
+  "javax/swing/JFileChooser.READ_ONLY_DIALOG": 2,
+};
+
+/** String constants on pseudo classes (BorderLayout.NORTH etc.), materialized
+ *  as interned String objects in the pseudo-static area. */
+export const PSEUDO_STRING_STATICS: Record<string, string> = {
+  "java/awt/BorderLayout.NORTH": "North",
+  "java/awt/BorderLayout.SOUTH": "South",
+  "java/awt/BorderLayout.EAST": "East",
+  "java/awt/BorderLayout.WEST": "West",
+  "java/awt/BorderLayout.CENTER": "Center",
+  "java/awt/BorderLayout.PAGE_START": "PageStart",
+  "java/awt/BorderLayout.PAGE_END": "PageEnd",
+  "java/awt/BorderLayout.LINE_START": "LineStart",
+  "java/awt/BorderLayout.LINE_END": "LineEnd",
+};
+
+/** Package-private helper types that appear in AWT/Swing descriptors flowing
+ *  through pseudo-class dispatch groups (Graphics2D extends Graphics in real
+ *  bytecode, file-chooser types, raster/color-model handles). Allocated by
+ *  the host with a generic Object shell; only their existence matters. */
+export const PSEUDO_AUX_CLASSES: Record<string, number> = {
+  "java/awt/Graphics2D": CLASS_IDS.GRAPHICS,
+  "java/awt/GraphicsConfiguration": CLASS_IDS.GRAPHICS,
+  "java/awt/Font": CLASS_IDS.OBJECT,
+  "java/awt/FontMetrics": CLASS_IDS.OBJECT,
+  "java/awt/Stroke": CLASS_IDS.OBJECT,
+  "java/awt/RenderingHints$Key": CLASS_IDS.OBJECT,
+  "java/awt/image/WritableRaster": CLASS_IDS.OBJECT,
+  "java/awt/image/Raster": CLASS_IDS.OBJECT,
+  "java/awt/image/ColorModel": CLASS_IDS.OBJECT,
+  "java/awt/image/ImageObserver": CLASS_IDS.OBJECT,
+  "javax/swing/filechooser/FileFilter": CLASS_IDS.OBJECT,
+  "javax/swing/filechooser/FileSystemView": CLASS_IDS.OBJECT,
+  "javax/swing/LookAndFeel": CLASS_IDS.OBJECT,
+  "javax/swing/plaf/UIResource": CLASS_IDS.OBJECT,
+  "java/awt/Component$Orientation": CLASS_IDS.OBJECT,
+  "java/awt/MenuContainer": CLASS_IDS.OBJECT,
+  "java/awt/image/RenderedImage": CLASS_IDS.OBJECT,
 };
 
 export const BUILTIN_EXCEPTIONS = [
@@ -1077,6 +1244,451 @@ export const HOST_IMPORTS: HostImportSpec[] = [
   { name: "dimEquals", params: ["i32", "i32"], results: ["i32"] },
   { name: "dimHashCode", params: ["i32"], results: ["i32"] },
   { name: "dimToString", params: ["i32"], results: ["i32"] },
+  // ---- headless AWT/Swing subset (GUI wave) ----
+  { name: "bufImgInit", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "bufImgInitType", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "bufImgGetWidth", params: ["i32"], results: ["i32"] },
+  { name: "bufImgGetHeight", params: ["i32"], results: ["i32"] },
+  { name: "bufImgGetType", params: ["i32"], results: ["i32"] },
+  { name: "bufImgGetRGB", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "bufImgSetRGB", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "bufImgGetRGBArr", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "bufImgSetRGBArr", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "bufImgGetGraphics", params: ["i32"], results: ["i32"] },
+  { name: "bufImgGetRaster", params: ["i32"], results: ["i32"] },
+  { name: "bufImgGetColorModel", params: ["i32"], results: ["i32"] },
+  { name: "bufImgGetData", params: ["i32"], results: ["i32"] },
+  { name: "bufImgFlush", params: ["i32"], results: [] },
+  { name: "canvasGetGraphics", params: ["i32"], results: ["i32"] },
+  { name: "canvasPaint", params: ["i32", "i32"], results: [] },
+  { name: "compGetWidth", params: ["i32"], results: ["i32"] },
+  { name: "compGetHeight", params: ["i32"], results: ["i32"] },
+  { name: "compGetSize", params: ["i32"], results: ["i32"] },
+  { name: "compGetPreferredSize", params: ["i32"], results: ["i32"] },
+  { name: "compGetMinimumSize", params: ["i32"], results: ["i32"] },
+  { name: "compGetLocation", params: ["i32"], results: ["i32"] },
+  { name: "compGetBackground", params: ["i32"], results: ["i32"] },
+  { name: "compGetForeground", params: ["i32"], results: ["i32"] },
+  { name: "compSetSizeWH", params: ["i32", "i32", "i32"], results: [] },
+  { name: "compSetSizeDim", params: ["i32", "i32"], results: [] },
+  { name: "compSetLocationXY", params: ["i32", "i32", "i32"], results: [] },
+  { name: "compSetLocationPt", params: ["i32", "i32"], results: [] },
+  { name: "compSetBoundsXYWH", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "compSetBoundsRect", params: ["i32", "i32"], results: [] },
+  { name: "compGetX", params: ["i32"], results: ["i32"] },
+  { name: "compGetY", params: ["i32"], results: ["i32"] },
+  { name: "compSetBackground", params: ["i32", "i32"], results: [] },
+  { name: "compSetForeground", params: ["i32", "i32"], results: [] },
+  { name: "compSetVisible", params: ["i32", "i32"], results: [] },
+  { name: "compIsVisible", params: ["i32"], results: ["i32"] },
+  { name: "compIsShowing", params: ["i32"], results: ["i32"] },
+  { name: "compGetBounds", params: ["i32"], results: ["i32"] },
+  { name: "compGetParent", params: ["i32"], results: ["i32"] },
+  { name: "compGetGraphicsConfiguration", params: ["i32"], results: ["i32"] },
+  { name: "compRepaint", params: ["i32"], results: [] },
+  { name: "compRepaintArgs", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "compRepaintRect", params: ["i32", "i32"], results: [] },
+  { name: "compValidate", params: ["i32"], results: [] },
+  { name: "compInvalidate", params: ["i32"], results: [] },
+  { name: "compRequestFocus", params: ["i32"], results: [] },
+  { name: "compGetName", params: ["i32"], results: ["i32"] },
+  { name: "compSetName", params: ["i32", "i32"], results: [] },
+  { name: "compIsEnabled", params: ["i32"], results: ["i32"] },
+  { name: "compSetEnabled", params: ["i32", "i32"], results: [] },
+  { name: "compIsFocusable", params: ["i32"], results: ["i32"] },
+  { name: "compGetFont", params: ["i32"], results: ["i32"] },
+  { name: "compGetTreeLock", params: ["i32"], results: ["i32"] },
+  { name: "compGetToolkit", params: ["i32"], results: ["i32"] },
+  { name: "compGetComponentOrientation", params: ["i32"], results: ["i32"] },
+  { name: "compToString", params: ["i32"], results: ["i32"] },
+  { name: "contAdd", params: ["i32", "i32"], results: ["i32"] },
+  { name: "contAddIdx", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "contAddConstr", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "contRemove", params: ["i32", "i32"], results: [] },
+  { name: "contRemoveAll", params: ["i32"], results: [] },
+  { name: "contGetComponentCount", params: ["i32"], results: ["i32"] },
+  { name: "contGetComponent", params: ["i32", "i32"], results: ["i32"] },
+  { name: "contGetComponents", params: ["i32"], results: ["i32"] },
+  { name: "contDoLayout", params: ["i32"], results: [] },
+  { name: "contGetLayout", params: ["i32"], results: ["i32"] },
+  { name: "contSetLayout", params: ["i32", "i32"], results: [] },
+  { name: "contIsAncestorOf", params: ["i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawLine", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxDrawRect", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxFillRect", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxClearRect", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxDrawOval", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxFillOval", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxDrawArc", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxFillArc", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxDrawString", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxFillPolygon", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxDrawPolygon", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxCopyArea", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxSetColor", params: ["i32", "i32"], results: [] },
+  { name: "gfxGetColor", params: ["i32"], results: ["i32"] },
+  { name: "gfxSetPaintMode", params: ["i32"], results: [] },
+  { name: "gfxSetXORMode", params: ["i32", "i32"], results: [] },
+  { name: "gfxSetFont", params: ["i32", "i32"], results: [] },
+  { name: "gfxGetFont", params: ["i32"], results: ["i32"] },
+  { name: "gfxGetClipBounds", params: ["i32"], results: ["i32"] },
+  { name: "gfxGetClip", params: ["i32"], results: ["i32"] },
+  { name: "gfxClipRect", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxSetClipXYWH", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxSetClipShape", params: ["i32", "i32"], results: [] },
+  { name: "gfxTranslate", params: ["i32", "i32", "i32"], results: [] },
+  { name: "gfxCreate", params: ["i32"], results: ["i32"] },
+  { name: "gfxCreateXYWH", params: ["i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDispose", params: ["i32"], results: [] },
+  { name: "gfxFinalize", params: ["i32"], results: [] },
+  { name: "gfxGetTransform", params: ["i32"], results: ["i32"] },
+  { name: "gfxSetTransform", params: ["i32", "i32"], results: [] },
+  { name: "gfxGetStroke", params: ["i32"], results: ["i32"] },
+  { name: "gfxSetStroke", params: ["i32", "i32"], results: [] },
+  { name: "gfxSetRenderingHint", params: ["i32", "i32", "i32"], results: [] },
+  { name: "gfxGetRenderingHint", params: ["i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImage5", params: ["i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImage6", params: ["i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImage7", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImage8", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImage9", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImage10", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImage11", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImage12", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawImageObs", params: ["i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxDrawRenderedImage", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "mouseInfoGetPtrInfo", params: [], results: ["i32"] },
+  { name: "mouseInfoGetNumButtons", params: [], results: ["i32"] },
+  { name: "mouseInfoGetNumberOfButtons", params: [], results: ["i32"] },
+  { name: "ptrInfoInit", params: ["i32", "i32", "i32"], results: [] },
+  { name: "ptrInfoGetPoint", params: ["i32"], results: ["i32"] },
+  { name: "ptrInfoGetDeviceNumber", params: ["i32"], results: ["i32"] },
+  { name: "robotInit", params: ["i32"], results: [] },
+  { name: "robotInitGC", params: ["i32", "i32"], results: [] },
+  { name: "robotCreateScreenCapture", params: ["i32", "i32"], results: ["i32"] },
+  { name: "robotGetPixelColor", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "robotMouseMove", params: ["i32", "i32", "i32"], results: [] },
+  { name: "robotMousePress", params: ["i32", "i32"], results: [] },
+  { name: "robotMouseRelease", params: ["i32", "i32"], results: [] },
+  { name: "robotMouseWheel", params: ["i32", "i32"], results: [] },
+  { name: "robotKeyPress", params: ["i32", "i32"], results: [] },
+  { name: "robotKeyRelease", params: ["i32", "i32"], results: [] },
+  { name: "robotDelay", params: ["i32", "i32"], results: [] },
+  { name: "robotIsAutoDelay", params: ["i32"], results: ["i32"] },
+  { name: "robotSetAutoDelay", params: ["i32", "i32"], results: [] },
+  { name: "robotSetAutoWaitForIdle", params: ["i32", "i32"], results: [] },
+  { name: "robotWaitForIdle", params: ["i32"], results: [] },
+  { name: "robotGetAutoDelay", params: ["i32"], results: ["i32"] },
+  { name: "robotGetAutoWaitForIdle", params: ["i32"], results: ["i32"] },
+  { name: "optPaneShowMsg", params: ["i32", "i32"], results: [] },
+  { name: "optPaneShowMsgIcon", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "optPaneShowMsgOpt", params: ["i32", "i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "optPaneShowConfirm", params: ["i32", "i32"], results: ["i32"] },
+  { name: "optPaneShowConfirmIO", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "optPaneShowConfirmIOOpt", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "optPaneShowConfirmIOOptT", params: ["i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "optPaneShowInput", params: ["i32", "i32"], results: ["i32"] },
+  { name: "optPaneShowInputSel", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "optPaneShowInputOpt", params: ["i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "optPaneShowInputOptObj", params: ["i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "optPaneShowOption", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "optPaneCreateDialog", params: ["i32", "i32"], results: ["i32"] },
+  { name: "optPaneCreateDialogT", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "optPaneGetValue", params: ["i32"], results: ["i32"] },
+  { name: "optPaneGetOptions", params: ["i32"], results: ["i32"] },
+  { name: "optPaneGetInitialValue", params: ["i32"], results: ["i32"] },
+  { name: "optPaneSetValue", params: ["i32", "i32"], results: [] },
+  { name: "optPaneSetOptions", params: ["i32", "i32"], results: [] },
+  { name: "optPaneSetInitialValue", params: ["i32", "i32"], results: [] },
+  { name: "optPaneGetMessage", params: ["i32"], results: ["i32"] },
+  { name: "optPaneSetMessage", params: ["i32", "i32"], results: [] },
+  { name: "optPaneGetMessageType", params: ["i32"], results: ["i32"] },
+  { name: "optPaneSetMessageType", params: ["i32"], results: [] },
+  { name: "optPaneGetOptionType", params: ["i32"], results: ["i32"] },
+  { name: "optPaneSetOptionType", params: ["i32", "i32"], results: [] },
+  { name: "uiMgrGet", params: ["i32"], results: ["i32"] },
+  { name: "uiMgrGet2", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrGetBoolean", params: ["i32"], results: ["i32"] },
+  { name: "uiMgrGetBoolean2", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrGetInt", params: ["i32"], results: ["i32"] },
+  { name: "uiMgrGetInt2", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrGetString", params: ["i32"], results: ["i32"] },
+  { name: "uiMgrGetString2", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrGetColor", params: ["i32"], results: ["i32"] },
+  { name: "uiMgrGetColor2", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrGetFont", params: ["i32"], results: ["i32"] },
+  { name: "uiMgrGetFont2", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrGetIcon", params: ["i32"], results: ["i32"] },
+  { name: "uiMgrGetIcon2", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrGetBorder", params: ["i32"], results: ["i32"] },
+  { name: "uiMgrGetBorder2", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrPut", params: ["i32", "i32"], results: ["i32"] },
+  { name: "uiMgrGetDefaults", params: [], results: ["i32"] },
+  { name: "uiMgrGetInstalledLookAndFeels", params: [], results: ["i32"] },
+  { name: "uiMgrGetLookAndFeel", params: [], results: ["i32"] },
+  { name: "uiMgrSetLookAndFeelS", params: ["i32"], results: [] },
+  { name: "uiMgrSetLookAndFeelC", params: ["i32"], results: [] },
+  { name: "uiMgrGetSystemLookAndFeelClassName", params: [], results: ["i32"] },
+  { name: "uiMgrGetCrossPlatformLookAndFeelClassName", params: [], results: ["i32"] },
+  { name: "borderLayoutInit", params: ["i32", "i32", "i32"], results: [] },
+  { name: "borderLayoutInit0", params: ["i32"], results: [] },
+  { name: "borderLayoutGetHgap", params: ["i32"], results: ["i32"] },
+  { name: "borderLayoutGetVgap", params: ["i32"], results: ["i32"] },
+  { name: "borderLayoutSetHgap", params: ["i32", "i32"], results: [] },
+  { name: "borderLayoutSetVgap", params: ["i32", "i32"], results: [] },
+  { name: "borderLayoutToString", params: ["i32"], results: ["i32"] },
+  { name: "chooserInit", params: ["i32"], results: [] },
+  { name: "chooserInitPath", params: ["i32", "i32"], results: [] },
+  { name: "chooserInitFile", params: ["i32", "i32"], results: [] },
+  { name: "chooserShowOpenDialog", params: ["i32", "i32"], results: ["i32"] },
+  { name: "chooserShowSaveDialog", params: ["i32", "i32"], results: ["i32"] },
+  { name: "chooserShowDialog", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "chooserGetSelectedFile", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetSelectedFile", params: ["i32", "i32"], results: [] },
+  { name: "chooserGetSelectedFiles", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetSelectedFiles", params: ["i32", "i32"], results: [] },
+  { name: "chooserGetCurrentDirectory", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetCurrentDirectory", params: ["i32", "i32"], results: [] },
+  { name: "chooserGetFileFilter", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetFileFilter", params: ["i32", "i32"], results: [] },
+  { name: "chooserGetFileSelectionMode", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetFileSelectionMode", params: ["i32", "i32"], results: [] },
+  { name: "chooserIsMultiSelectionEnabled", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetMultiSelectionEnabled", params: ["i32", "i32"], results: [] },
+  { name: "chooserGetDialogTitle", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetDialogTitle", params: ["i32", "i32"], results: [] },
+  { name: "chooserGetDialogType", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetDialogType", params: ["i32", "i32"], results: [] },
+  { name: "chooserApproveSelection", params: ["i32"], results: [] },
+  { name: "chooserCancelSelection", params: ["i32"], results: [] },
+  { name: "chooserRescanCurrentDirectory", params: ["i32"], results: [] },
+  { name: "chooserSetFileView", params: ["i32", "i32"], results: [] },
+  { name: "chooserEnsuredSelectedFileIsValid", params: ["i32"], results: ["i32"] },
+  { name: "chooserGetAccessory", params: ["i32"], results: ["i32"] },
+  { name: "chooserSetAccessory", params: ["i32", "i32"], results: [] },
+  { name: "fnFilterInit", params: ["i32", "i32"], results: [] },
+  { name: "fnFilterInitDesc", params: ["i32", "i32", "i32"], results: [] },
+  { name: "fnFilterAccept", params: ["i32", "i32"], results: ["i32"] },
+  { name: "fnFilterGetDescription", params: ["i32"], results: ["i32"] },
+  { name: "fnFilterGetExtensions", params: ["i32"], results: ["i32"] },
+  { name: "fnFilterSetExtensions", params: ["i32", "i32"], results: [] },
+  { name: "fnFilterSetDescription", params: ["i32", "i32"], results: [] },
+  { name: "swingIsEventDispatchThread", params: [], results: ["i32"] },
+  { name: "colorInit", params: ["i32", "i32"], results: [] },
+  { name: "colorInitRGB", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "colorInitF", params: ["i32", "f32", "f32", "f32"], results: [] },
+  { name: "colorInitF4", params: ["i32", "f32", "f32", "f32", "f32"], results: [] },
+  { name: "colorGetRGB", params: ["i32"], results: ["i32"] },
+  { name: "colorGetRed", params: ["i32"], results: ["i32"] },
+  { name: "colorGetGreen", params: ["i32"], results: ["i32"] },
+  { name: "colorGetBlue", params: ["i32"], results: ["i32"] },
+  { name: "colorGetAlpha", params: ["i32"], results: ["i32"] },
+  { name: "colorBrighter", params: ["i32"], results: ["i32"] },
+  { name: "colorDarker", params: ["i32"], results: ["i32"] },
+  { name: "colorEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "colorHashCode", params: ["i32"], results: ["i32"] },
+  { name: "colorToString", params: ["i32"], results: ["i32"] },
+  { name: "colorGetHSBColor", params: ["i32", "f32", "f32", "f32"], results: ["i32"] },
+  { name: "colorDecode", params: ["i32"], results: ["i32"] },
+  { name: "colorGetColor", params: ["i32"], results: ["i32"] },
+  { name: "colorGetColorDef", params: ["i32", "i32"], results: ["i32"] },
+  // ---- Java serialization subset ----
+  { name: "oosInit", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteObject", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteInt", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteLong", params: ["i32", "i64"], results: [] },
+  { name: "oosWriteDouble", params: ["i32", "f64"], results: [] },
+  { name: "oosWriteFloat", params: ["i32", "f32"], results: [] },
+  { name: "oosWriteBoolean", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteByte", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteChar", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteShort", params: ["i32", "i32"], results: [] },
+  { name: "oosWrite", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteBytes", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "oosWriteUTF", params: ["i32", "i32"], results: [] },
+  { name: "oosFlush", params: ["i32"], results: [] },
+  { name: "oosClose", params: ["i32"], results: [] },
+  { name: "oosReset", params: ["i32"], results: [] },
+  { name: "oisInit", params: ["i32", "i32"], results: [] },
+  { name: "oisReadObject", params: ["i32"], results: ["i32"] },
+  { name: "oisReadInt", params: ["i32"], results: ["i32"] },
+  { name: "oisReadLong", params: ["i32"], results: ["i64"] },
+  { name: "oisReadDouble", params: ["i32"], results: ["f64"] },
+  { name: "oisReadFloat", params: ["i32"], results: ["f32"] },
+  { name: "oisReadBoolean", params: ["i32"], results: ["i32"] },
+  { name: "oisReadByte", params: ["i32"], results: ["i32"] },
+  { name: "oisReadChar", params: ["i32"], results: ["i32"] },
+  { name: "oisReadShort", params: ["i32"], results: ["i32"] },
+  { name: "oisRead", params: ["i32"], results: ["i32"] },
+  { name: "oisReadBytes", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "oisReadUTF", params: ["i32"], results: ["i32"] },
+  { name: "oisAvailable", params: ["i32"], results: ["i32"] },
+  { name: "oisClose", params: ["i32"], results: [] },
+  { name: "oisSkip", params: ["i32", "i64"], results: ["i64"] },
+  { name: "oisMark", params: ["i32", "i32"], results: [] },
+  { name: "oisResetMark", params: ["i32"], results: [] },
+  { name: "oisMarkSupported", params: ["i32"], results: ["i32"] },
+  { name: "rectInit", params: ["i32"], results: [] },
+  { name: "rectInit4", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "rectInitRect", params: ["i32", "i32"], results: [] },
+  { name: "rectInitPD", params: ["i32", "i32", "i32"], results: [] },
+  { name: "rectInitPt", params: ["i32", "i32"], results: [] },
+  { name: "rectToString", params: ["i32"], results: ["i32"] },
+  { name: "rectEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "rectHashCode", params: ["i32"], results: ["i32"] },
+  { name: "rectGetSize", params: ["i32"], results: ["i32"] },
+  { name: "rectGetLocation", params: ["i32"], results: ["i32"] },
+  { name: "rectGetBounds", params: ["i32"], results: ["i32"] },
+  { name: "rectGetCenterPoint", params: ["i32"], results: ["i32"] },
+  { name: "rectSetBounds4", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "rectSetBoundsRect", params: ["i32", "i32"], results: [] },
+  { name: "rectSetLocationXY", params: ["i32", "i32", "i32"], results: [] },
+  { name: "rectSetLocationPt", params: ["i32", "i32"], results: [] },
+  { name: "rectSetSizeWH", params: ["i32", "i32", "i32"], results: [] },
+  { name: "rectSetSizeDim", params: ["i32", "i32"], results: [] },
+  { name: "rectTranslate", params: ["i32", "i32", "i32"], results: [] },
+  { name: "rectGrow", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "rectContainsXY", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "rectContainsPt", params: ["i32", "i32"], results: ["i32"] },
+  { name: "rectContainsRect", params: ["i32", "i32"], results: ["i32"] },
+  { name: "rectIntersects", params: ["i32", "i32"], results: ["i32"] },
+  { name: "rectUnion", params: ["i32", "i32"], results: [] },
+  { name: "rectIntersection", params: ["i32", "i32"], results: [] },
+  { name: "rectAddPt", params: ["i32", "i32"], results: [] },
+  { name: "rectAddRect", params: ["i32", "i32"], results: [] },
+  { name: "rectIsEmpty", params: ["i32"], results: ["i32"] },
+  { name: "rectGetX", params: ["i32"], results: ["f64"] },
+  { name: "rectGetY", params: ["i32"], results: ["f64"] },
+  { name: "rectGetWidthD", params: ["i32"], results: ["f64"] },
+  { name: "rectGetHeightD", params: ["i32"], results: ["f64"] },
+  { name: "rectGetMinX", params: ["i32"], results: ["f64"] },
+  { name: "rectGetMinY", params: ["i32"], results: ["f64"] },
+  { name: "rectGetMaxX", params: ["i32"], results: ["f64"] },
+  { name: "rectGetMaxY", params: ["i32"], results: ["f64"] },
+  { name: "rectGetCenterX", params: ["i32"], results: ["f64"] },
+  { name: "rectGetCenterY", params: ["i32"], results: ["f64"] },
+  { name: "rectOutOfBounds", params: ["i32", "i32"], results: ["i32"] },
+  { name: "insetsInit4", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "insetsInit0", params: ["i32"], results: [] },
+  { name: "insetsToString", params: ["i32"], results: ["i32"] },
+  { name: "insetsClone", params: ["i32"], results: ["i32"] },
+  { name: "compGetInsets", params: ["i32"], results: ["i32"] },
+  { name: "iconGetWidth", params: ["i32"], results: ["i32"] },
+  { name: "iconGetHeight", params: ["i32"], results: ["i32"] },
+  { name: "iconPaint", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "bufImgInitCM", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "bufImgGetWidthObs", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bufImgGetHeightObs", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bufImgGetSource", params: ["i32"], results: ["i32"] },
+  { name: "bufImgGetPropNames", params: ["i32"], results: ["i32"] },
+  { name: "bufImgGetProp", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "bufImgIsAlphaPremult", params: ["i32"], results: ["i32"] },
+  { name: "bufImgScale", params: ["i32", "i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "bufImgPrepare", params: ["i32", "i32"], results: ["i32"] },
+  { name: "bufImgGetDataRect", params: ["i32", "i32"], results: ["i32"] },
+  { name: "compRequestFocusW", params: ["i32"], results: ["i32"] },
+  { name: "compSetFocusable", params: ["i32", "i32"], results: [] },
+  { name: "compSetFont", params: ["i32", "i32"], results: [] },
+  { name: "compRepaintJ", params: ["i32", "i64"], results: [] },
+  { name: "compRepaintJArgs", params: ["i32", "i64", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "gfxDrawStringF", params: ["i32", "i32", "f32", "f32"], results: [] },
+  { name: "gfxDrawPolygonObj", params: ["i32", "i32"], results: [] },
+  { name: "gfxFillPolygonObj", params: ["i32", "i32"], results: [] },
+  { name: "gfxDrawRenderedImageObs", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "gfxRotate", params: ["i32", "f64"], results: [] },
+  { name: "gfxRotateXY", params: ["i32", "f64", "f64", "f64"], results: [] },
+  { name: "gfxScale", params: ["i32", "f64", "f64"], results: [] },
+  { name: "gfxShear", params: ["i32", "f64", "f64"], results: [] },
+  { name: "gfxTransform", params: ["i32", "i32"], results: [] },
+  { name: "gfxSetComposite", params: ["i32", "i32"], results: [] },
+  { name: "gfxSetPaint", params: ["i32", "i32"], results: [] },
+  { name: "gfxFillShape", params: ["i32", "i32"], results: [] },
+  { name: "gfxDrawShape", params: ["i32", "i32"], results: [] },
+  { name: "optPaneInit", params: ["i32"], results: [] },
+  { name: "optPaneInitMsg", params: ["i32", "i32"], results: [] },
+  { name: "optPaneInitMsgType", params: ["i32", "i32", "i32"], results: [] },
+  { name: "optPaneInitMsgTypeT", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "optPaneInitFull", params: ["i32", "i32", "i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "optPaneShowMsg4", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "optPaneShowInput4", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "lafInfoGetName", params: ["i32"], results: ["i32"] },
+  { name: "lafInfoGetClassName", params: ["i32"], results: ["i32"] },
+  { name: "blAdd", params: ["i32", "i32", "i32"], results: [] },
+  { name: "blMinSize", params: ["i32", "i32"], results: ["i32"] },
+  { name: "blPrefSize", params: ["i32", "i32"], results: ["i32"] },
+  { name: "chooserInitView", params: ["i32", "i32"], results: [] },
+  { name: "chooserGetFileView", params: ["i32"], results: ["i32"] },
+  { name: "chooserGetUI", params: ["i32"], results: ["i32"] },
+  { name: "chooserGetUIClassID", params: ["i32"], results: ["i32"] },
+  { name: "chooserGetAcceptAll", params: ["i32"], results: ["i32"] },
+  { name: "swingValueOfBool", params: ["i32"], results: ["i32"] },
+  { name: "swingConvertPointXY", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "swingIdentityPoint1st", params: ["i32", "i32"], results: ["i32"] },
+  { name: "swingIdentityPoint2nd", params: ["i32", "i32"], results: ["i32"] },
+  { name: "swingGetWindowAncestor", params: ["i32"], results: ["i32"] },
+  { name: "colorInitRGBA", params: ["i32", "i32", "i32", "i32", "i32"], results: [] },
+  { name: "colorInitHSB4", params: ["i32", "f32", "f32", "f32", "i32"], results: [] },
+  { name: "colorInitHex", params: ["i32", "i32", "i32"], results: [] },
+  { name: "colorHSBtoRGB", params: ["f32", "f32", "f32"], results: ["i32"] },
+  { name: "colorRGBtoHSB", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "colorGetColorSpace", params: ["i32"], results: ["i32"] },
+  { name: "colorGetComponents", params: ["i32", "i32"], results: ["i32"] },
+  { name: "colorGetRGBComponents", params: ["i32"], results: ["i32"] },
+  { name: "colorGetRGBColorComponents", params: ["i32", "i32"], results: ["i32"] },
+  { name: "colorGetRGBColorComponentsCS", params: ["i32", "i32", "i32"], results: ["i32"] },
+  { name: "colorGetTransparency", params: ["i32"], results: ["i32"] },
+  { name: "rectInitDim", params: ["i32", "i32"], results: [] },
+  { name: "rectSetRectD", params: ["i32", "f64", "f64", "f64", "f64"], results: [] },
+  { name: "rectSetRectR2D", params: ["i32", "i32"], results: [] },
+  { name: "rectContainsDD", params: ["i32", "f64", "f64"], results: ["i32"] },
+  { name: "oosWriteArr", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteChars", params: ["i32", "i32"], results: [] },
+  { name: "oosWriteBytesStr", params: ["i32", "i32"], results: [] },
+  { name: "oisReadUnsignedByte", params: ["i32"], results: ["i32"] },
+  { name: "oisReadUnsignedShort", params: ["i32"], results: ["i32"] },
+  { name: "oisReadArr", params: ["i32", "i32"], results: ["i32"] },
+  { name: "oisReadFully", params: ["i32", "i32"], results: [] },
+  { name: "oisReadFully3", params: ["i32", "i32", "i32"], results: [] },
+  { name: "affineInit", params: ["i32"], results: [] },
+  { name: "affineInit6D", params: ["i32", "f64", "f64", "f64", "f64", "f64", "f64"], results: [] },
+  { name: "affineInit4F", params: ["i32", "f32", "f32", "f32", "f32"], results: [] },
+  { name: "affineInit2D", params: ["i32", "f64", "f64"], results: [] },
+  { name: "affineInit2F", params: ["i32", "f32", "f32"], results: [] },
+  { name: "affineSetIdentity", params: ["i32"], results: [] },
+  { name: "affineSetToScale", params: ["i32", "f64", "f64"], results: [] },
+  { name: "affineSetToScaleF", params: ["i32", "f32", "f32"], results: [] },
+  { name: "affineSetToTranslation", params: ["i32", "f64", "f64"], results: [] },
+  { name: "affineSetToTranslationF", params: ["i32", "f32", "f32"], results: [] },
+  { name: "affineSetToRotation", params: ["i32", "f64"], results: [] },
+  { name: "affineSetToRotationXY", params: ["i32", "f64", "f64", "f64"], results: [] },
+  { name: "affineSetToShear", params: ["i32", "f64", "f64"], results: [] },
+  { name: "affineRotate", params: ["i32", "f64"], results: [] },
+  { name: "affineRotateXY", params: ["i32", "f64", "f64", "f64"], results: [] },
+  { name: "affineScale", params: ["i32", "f64", "f64"], results: [] },
+  { name: "affineShear", params: ["i32", "f64", "f64"], results: [] },
+  { name: "affineTranslate", params: ["i32", "f64", "f64"], results: [] },
+  { name: "affineTranslateF", params: ["i32", "f32", "f32"], results: [] },
+  { name: "affineConcatenate", params: ["i32", "i32"], results: [] },
+  { name: "affinePremultiply", params: ["i32", "i32"], results: [] },
+  { name: "affineCreateConcatenation", params: ["i32", "i32"], results: ["i32"] },
+  { name: "affineInverse", params: ["i32"], results: ["i32"] },
+  { name: "affineCreateInverse", params: ["i32"], results: ["i32"] },
+  { name: "affineDeterminant", params: ["i32"], results: ["f64"] },
+  { name: "affineGetScaleX", params: ["i32"], results: ["f64"] },
+  { name: "affineGetScaleY", params: ["i32"], results: ["f64"] },
+  { name: "affineGetShearX", params: ["i32"], results: ["f64"] },
+  { name: "affineGetShearY", params: ["i32"], results: ["f64"] },
+  { name: "affineGetTranslateX", params: ["i32"], results: ["f64"] },
+  { name: "affineGetTranslateY", params: ["i32"], results: ["f64"] },
+  { name: "affineCreateTranslationD", params: ["f64", "f64"], results: ["i32"] },
+  { name: "affineCreateTranslationF", params: ["f32", "f32"], results: ["i32"] },
+  { name: "affineCreateRotationD", params: ["f64"], results: ["i32"] },
+  { name: "affineCreateRotationXY", params: ["f64", "f64", "f64"], results: ["i32"] },
+  { name: "affineCreateScale", params: ["f64", "f64"], results: ["i32"] },
+  { name: "affineCreateShear", params: ["f64", "f64"], results: ["i32"] },
+  { name: "affineClone", params: ["i32"], results: ["i32"] },
+  { name: "affineToString", params: ["i32"], results: ["i32"] },
+  { name: "affineIsIdentity", params: ["i32"], results: ["i32"] },
 ];
 
 const HOST_INDEX = new Map(HOST_IMPORTS.map((h, i) => [h.name, i]));
@@ -1141,6 +1753,7 @@ export function buildContext(classes: Map<string, ClassFile>): TranslatorContext
 function computeClassIds(classes: Map<string, ClassFile>, extra: Set<string>): Map<string, number> {
   const ids = new Map<string, number>();
   for (const [name, id] of Object.entries(PSEUDO_CLASS_OF)) ids.set(name, id);
+  for (const [name, id] of Object.entries(PSEUDO_AUX_CLASSES)) if (!ids.has(name)) ids.set(name, id);
   const jarNames = [...classes.keys()].sort();
   let next = 100;
   for (const n of jarNames) if (!ids.has(n)) ids.set(n, next++);
@@ -1230,6 +1843,37 @@ const PSEUDO_FIELDS: Record<string, { name: string; descriptor: string }[]> = {
   "java/awt/Dimension": [
     { name: "width", descriptor: "I" },
     { name: "height", descriptor: "I" },
+  ],
+  "java/awt/PointerInfo": [
+    { name: "location", descriptor: "Ljava/awt/Point;" },
+    { name: "deviceNumber", descriptor: "I" },
+  ],
+  "java/awt/Color": [
+    { name: "value", descriptor: "I" },
+  ],
+  "java/awt/BorderLayout": [
+    { name: "hgap", descriptor: "I" },
+    { name: "vgap", descriptor: "I" },
+  ],
+  "java/awt/Insets": [
+    { name: "top", descriptor: "I" },
+    { name: "left", descriptor: "I" },
+    { name: "bottom", descriptor: "I" },
+    { name: "right", descriptor: "I" },
+  ],
+  "java/awt/Rectangle": [
+    { name: "x", descriptor: "I" },
+    { name: "y", descriptor: "I" },
+    { name: "width", descriptor: "I" },
+    { name: "height", descriptor: "I" },
+  ],
+  "java/awt/geom/AffineTransform": [
+    { name: "m00", descriptor: "D" },
+    { name: "m01", descriptor: "D" },
+    { name: "m02", descriptor: "D" },
+    { name: "m10", descriptor: "D" },
+    { name: "m11", descriptor: "D" },
+    { name: "m12", descriptor: "D" },
   ],
 };
 
@@ -2383,6 +3027,446 @@ export function classifyExternalCall(owner: string, name: string, desc: string, 
     case "java/io/PrintWriter#println()V": return host("pwriterPrintln0");
     case "java/io/PrintWriter#flush()V": return { type: "noop" };
     case "java/io/PrintWriter#close()V": return { type: "noop" };
+    // ---- headless AWT/Swing subset ----
+    case "java/awt/image/BufferedImage#getWidth()I": return host("bufImgGetWidth");
+    case "java/awt/image/BufferedImage#getHeight()I": return host("bufImgGetHeight");
+    case "java/awt/image/BufferedImage#getType()I": return host("bufImgGetType");
+    case "java/awt/image/BufferedImage#getRGB(II)I": return host("bufImgGetRGB");
+    case "java/awt/image/BufferedImage#setRGB(III)V": return host("bufImgSetRGB");
+    case "java/awt/image/BufferedImage#getRGB(IIII[III)[I": return host("bufImgGetRGBArr");
+    case "java/awt/image/BufferedImage#setRGB(IIII[III)V": return host("bufImgSetRGBArr");
+    case "java/awt/image/BufferedImage#createGraphics()Ljava/awt/Graphics2D;": return host("bufImgGetGraphics");
+    case "java/awt/image/BufferedImage#getGraphics()Ljava/awt/Graphics;": return host("bufImgGetGraphics");
+    case "java/awt/image/BufferedImage#getRaster()Ljava/awt/image/WritableRaster;": return host("bufImgGetRaster");
+    case "java/awt/image/BufferedImage#getColorModel()Ljava/awt/image/ColorModel;": return host("bufImgGetColorModel");
+    case "java/awt/image/BufferedImage#getData()Ljava/awt/image/WritableRaster;": return host("bufImgGetData");
+    case "java/awt/image/BufferedImage#getData(Ljava/awt/Rectangle;)Ljava/awt/image/WritableRaster;": return host("bufImgGetDataRect");
+    case "java/awt/image/BufferedImage#flush()V": return host("bufImgFlush");
+    case "java/awt/image/BufferedImage#getSource()Ljava/awt/image/ImageProducer;": return host("bufImgGetSource");
+    case "java/awt/image/BufferedImage#getPropertyNames()[Ljava/lang/String;": return host("bufImgGetPropNames");
+    case "java/awt/image/BufferedImage#getProperty(Ljava/lang/String;Ljava/awt/image/ImageObserver;)Ljava/lang/Object;": return host("bufImgGetProp");
+    case "java/awt/image/BufferedImage#isAlphaPremultiplied()Z": return host("bufImgIsAlphaPremult");
+    case "java/awt/image/BufferedImage#getScaledInstance(IIILjava/awt/image/ImageObserver;)Ljava/awt/Image;": return host("bufImgScale");
+    case "java/awt/Image#getWidth(Ljava/awt/image/ImageObserver;)I": return host("bufImgGetWidthObs");
+    case "java/awt/Image#getHeight(Ljava/awt/image/ImageObserver;)I": return host("bufImgGetHeightObs");
+    case "java/awt/Image#getDestinationWidth(Ljava/awt/image/ImageObserver;)I": return host("bufImgGetWidthObs");
+    case "java/awt/Image#getDestinationHeight(Ljava/awt/image/ImageObserver;)I": return host("bufImgGetHeightObs");
+    case "java/awt/Image#flush()V": return host("bufImgFlush");
+    case "java/awt/Image#prepareImage(Ljava/awt/image/ImageObserver;)Z": return host("bufImgPrepare");
+    case "java/awt/image/BufferedImage#prepareImage(Ljava/awt/image/ImageObserver;)Z": return host("bufImgPrepare");
+    case "java/awt/Canvas#getGraphics()Ljava/awt/Graphics;": return host("canvasGetGraphics");
+    case "java/awt/Canvas#paint(Ljava/awt/Graphics;)V": return host("canvasPaint");
+    case "java/awt/Canvas#update(Ljava/awt/Graphics;)V": return host("canvasPaint");
+    case "java/awt/Canvas#print(Ljava/awt/Graphics;)V": return host("canvasPaint");
+    case "java/awt/Component#paint(Ljava/awt/Graphics;)V": return host("canvasPaint");
+    case "java/awt/Component#update(Ljava/awt/Graphics;)V": return host("canvasPaint");
+    case "java/awt/Component#print(Ljava/awt/Graphics;)V": return host("canvasPaint");
+    case "java/awt/Component#getGraphics()Ljava/awt/Graphics;": return host("canvasGetGraphics");
+    case "java/awt/Component#getWidth()I": return host("compGetWidth");
+    case "java/awt/Component#getHeight()I": return host("compGetHeight");
+    case "java/awt/Component#getSize()Ljava/awt/Dimension;": return host("compGetSize");
+    case "java/awt/Component#getPreferredSize()Ljava/awt/Dimension;": return host("compGetPreferredSize");
+    case "java/awt/Component#getMinimumSize()Ljava/awt/Dimension;": return host("compGetMinimumSize");
+    case "java/awt/Component#getMaximumSize()Ljava/awt/Dimension;": return host("compGetPreferredSize");
+    case "java/awt/Component#getLocation()Ljava/awt/Point;": return host("compGetLocation");
+    case "java/awt/Component#getLocationOnScreen()Ljava/awt/Point;": return host("compGetLocation");
+    case "java/awt/Component#getBackground()Ljava/awt/Color;": return host("compGetBackground");
+    case "java/awt/Component#getForeground()Ljava/awt/Color;": return host("compGetForeground");
+    case "java/awt/Component#setSize(II)V": return host("compSetSizeWH");
+    case "java/awt/Component#setSize(Ljava/awt/Dimension;)V": return host("compSetSizeDim");
+    case "java/awt/Component#resize(II)V": return host("compSetSizeWH");
+    case "java/awt/Component#resize(Ljava/awt/Dimension;)V": return host("compSetSizeDim");
+    case "java/awt/Component#setLocation(II)V": return host("compSetLocationXY");
+    case "java/awt/Component#setLocation(Ljava/awt/Point;)V": return host("compSetLocationPt");
+    case "java/awt/Component#move(II)V": return host("compSetLocationXY");
+    case "java/awt/Component#setBounds(IIII)V": return host("compSetBoundsXYWH");
+    case "java/awt/Component#setBounds(Ljava/awt/Rectangle;)V": return host("compSetBoundsRect");
+    case "java/awt/Component#getX()I": return host("compGetX");
+    case "java/awt/Component#getY()I": return host("compGetY");
+    case "java/awt/Component#setBackground(Ljava/awt/Color;)V": return host("compSetBackground");
+    case "java/awt/Component#setForeground(Ljava/awt/Color;)V": return host("compSetForeground");
+    case "java/awt/Component#setVisible(Z)V": return host("compSetVisible");
+    case "java/awt/Component#isVisible()Z": return host("compIsVisible");
+    case "java/awt/Component#isShowing()Z": return host("compIsShowing");
+    case "java/awt/Component#getBounds()Ljava/awt/Rectangle;": return host("compGetBounds");
+    case "java/awt/Component#getParent()Ljava/awt/Container;": return host("compGetParent");
+    case "java/awt/Component#getGraphicsConfiguration()Ljava/awt/GraphicsConfiguration;": return host("compGetGraphicsConfiguration");
+    case "java/awt/Component#repaint()V": return host("compRepaint");
+    case "java/awt/Component#repaint(J)V": return host("compRepaintJ");
+    case "java/awt/Component#repaint(IIII)V": return host("compRepaintArgs");
+    case "java/awt/Component#repaint(JIIII)V": return host("compRepaintJArgs");
+    case "java/awt/Component#repaint(Ljava/awt/Rectangle;)V": return host("compRepaintRect");
+    case "java/awt/Component#validate()V": return host("compValidate");
+    case "java/awt/Component#invalidate()V": return host("compInvalidate");
+    case "java/awt/Component#requestFocus()V": return host("compRequestFocus");
+    case "java/awt/Component#requestFocusInWindow()Z": return host("compRequestFocusW");
+    case "java/awt/Component#getName()Ljava/lang/String;": return host("compGetName");
+    case "java/awt/Component#setName(Ljava/lang/String;)V": return host("compSetName");
+    case "java/awt/Component#isEnabled()Z": return host("compIsEnabled");
+    case "java/awt/Component#setEnabled(Z)V": return host("compSetEnabled");
+    case "java/awt/Component#isFocusable()Z": return host("compIsFocusable");
+    case "java/awt/Component#setFocusable(Z)V": return host("compSetFocusable");
+    case "java/awt/Component#getFont()Ljava/awt/Font;": return host("compGetFont");
+    case "java/awt/Component#setFont(Ljava/awt/Font;)V": return host("compSetFont");
+    case "java/awt/Component#getTreeLock()Ljava/lang/Object;": return host("compGetTreeLock");
+    case "java/awt/Component#getToolkit()Ljava/awt/Toolkit;": return host("compGetToolkit");
+    case "java/awt/Component#getComponentOrientation()Ljava/awt/Component$Orientation;": return host("compGetComponentOrientation");
+    case "java/awt/Component#getInsets()Ljava/awt/Insets;": return host("compGetInsets");
+    case "java/awt/Component#toString()Ljava/lang/String;": return host("compToString");
+    case "java/awt/Container#add(Ljava/awt/Component;)Ljava/awt/Component;": return host("contAdd");
+    case "java/awt/Container#add(Ljava/awt/Component;I)Ljava/awt/Component;": return host("contAddIdx");
+    case "java/awt/Container#add(Ljava/lang/String;Ljava/awt/Component;)Ljava/awt/Component;": return host("contAddConstr");
+    case "java/awt/Container#add(Ljava/awt/Component;Ljava/lang/Object;)Ljava/awt/Component;": return host("contAddConstr");
+    case "java/awt/Container#remove(Ljava/awt/Component;)V": return host("contRemove");
+    case "java/awt/Container#removeAll()V": return host("contRemoveAll");
+    case "java/awt/Container#getComponentCount()I": return host("contGetComponentCount");
+    case "java/awt/Container#getComponent(I)Ljava/awt/Component;": return host("contGetComponent");
+    case "java/awt/Container#getComponents()[Ljava/awt/Component;": return host("contGetComponents");
+    case "java/awt/Container#doLayout()V": return host("contDoLayout");
+    case "java/awt/Container#validate()V": return host("compValidate");
+    case "java/awt/Container#getLayout()Ljava/awt/LayoutManager;": return host("contGetLayout");
+    case "java/awt/Container#setLayout(Ljava/awt/LayoutManager;)V": return host("contSetLayout");
+    case "java/awt/Container#isAncestorOf(Ljava/awt/Component;)Z": return host("contIsAncestorOf");
+    case "java/awt/Graphics#drawLine(IIII)V": return host("gfxDrawLine");
+    case "java/awt/Graphics#drawRect(IIII)V": return host("gfxDrawRect");
+    case "java/awt/Graphics#fillRect(IIII)V": return host("gfxFillRect");
+    case "java/awt/Graphics#clearRect(IIII)V": return host("gfxClearRect");
+    case "java/awt/Graphics#drawOval(IIII)V": return host("gfxDrawOval");
+    case "java/awt/Graphics#fillOval(IIII)V": return host("gfxFillOval");
+    case "java/awt/Graphics#drawArc(IIIIII)V": return host("gfxDrawArc");
+    case "java/awt/Graphics#fillArc(IIIIII)V": return host("gfxFillArc");
+    case "java/awt/Graphics#drawString(Ljava/lang/String;II)V": return host("gfxDrawString");
+    case "java/awt/Graphics#drawString(Ljava/lang/String;FF)V": return host("gfxDrawStringF");
+    case "java/awt/Graphics#fillPolygon([I[II)V": return host("gfxFillPolygon");
+    case "java/awt/Graphics#drawPolygon([I[II)V": return host("gfxDrawPolygon");
+    case "java/awt/Graphics#drawPolyline([I[II)V": return host("gfxDrawPolygon");
+    case "java/awt/Graphics#fillPolygon(Ljava/awt/Polygon;)V": return host("gfxFillPolygonObj");
+    case "java/awt/Graphics#drawPolygon(Ljava/awt/Polygon;)V": return host("gfxDrawPolygonObj");
+    case "java/awt/Graphics#copyArea(IIIIII)V": return host("gfxCopyArea");
+    case "java/awt/Graphics#setColor(Ljava/awt/Color;)V": return host("gfxSetColor");
+    case "java/awt/Graphics#getColor()Ljava/awt/Color;": return host("gfxGetColor");
+    case "java/awt/Graphics#setPaintMode()V": return host("gfxSetPaintMode");
+    case "java/awt/Graphics#setXORMode(Ljava/awt/Color;)V": return host("gfxSetXORMode");
+    case "java/awt/Graphics#setFont(Ljava/awt/Font;)V": return host("gfxSetFont");
+    case "java/awt/Graphics#getFont()Ljava/awt/Font;": return host("gfxGetFont");
+    case "java/awt/Graphics#getClipBounds()Ljava/awt/Rectangle;": return host("gfxGetClipBounds");
+    case "java/awt/Graphics#getClip()Ljava/awt/Shape;": return host("gfxGetClip");
+    case "java/awt/Graphics#clipRect(IIII)V": return host("gfxClipRect");
+    case "java/awt/Graphics#setClip(IIII)V": return host("gfxSetClipXYWH");
+    case "java/awt/Graphics#setClip(Ljava/awt/Shape;)V": return host("gfxSetClipShape");
+    case "java/awt/Graphics#translate(II)V": return host("gfxTranslate");
+    case "java/awt/Graphics#create()Ljava/awt/Graphics;": return host("gfxCreate");
+    case "java/awt/Graphics#create(IIII)Ljava/awt/Graphics;": return host("gfxCreateXYWH");
+    case "java/awt/Graphics#dispose()V": return host("gfxDispose");
+    case "java/awt/Graphics#finalize()V": return host("gfxFinalize");
+    case "java/awt/Graphics#getTransform()Ljava/awt/geom/AffineTransform;": return host("gfxGetTransform");
+    case "java/awt/Graphics#setTransform(Ljava/awt/geom/AffineTransform;)V": return host("gfxSetTransform");
+    case "java/awt/Graphics#getStroke()Ljava/awt/Stroke;": return host("gfxGetStroke");
+    case "java/awt/Graphics#setStroke(Ljava/awt/Stroke;)V": return host("gfxSetStroke");
+    case "java/awt/Graphics#setRenderingHint(Ljava/awt/RenderingHints$Key;Ljava/lang/Object;)V": return host("gfxSetRenderingHint");
+    case "java/awt/Graphics#getRenderingHint(Ljava/awt/RenderingHints$Key;)Ljava/lang/Object;": return host("gfxGetRenderingHint");
+    case "java/awt/Graphics#drawImage(Ljava/awt/Image;IILjava/awt/image/ImageObserver;)Z": return host("gfxDrawImage5");
+    case "java/awt/Graphics#drawImage(Ljava/awt/Image;IILjava/awt/Color;Ljava/awt/image/ImageObserver;)Z": return host("gfxDrawImage6");
+    case "java/awt/Graphics#drawImage(Ljava/awt/Image;IIIILjava/awt/image/ImageObserver;)Z": return host("gfxDrawImage7");
+    case "java/awt/Graphics#drawImage(Ljava/awt/Image;IIIILjava/awt/Color;Ljava/awt/image/ImageObserver;)Z": return host("gfxDrawImage8");
+    case "java/awt/Graphics#drawImage(Ljava/awt/Image;IIIIIIIILjava/awt/image/ImageObserver;)Z": return host("gfxDrawImage11");
+    case "java/awt/Graphics#drawImage(Ljava/awt/Image;IIIIIIIILjava/awt/Color;Ljava/awt/image/ImageObserver;)Z": return host("gfxDrawImage12");
+    case "java/awt/Graphics#drawRenderedImage(Ljava/awt/image/RenderedImage;Ljava/awt/geom/AffineTransform;)V": return host("gfxDrawRenderedImage");
+    case "java/awt/Graphics2D#drawImage(Ljava/awt/image/RenderedImage;Ljava/awt/geom/AffineTransform;Ljava/awt/image/ImageObserver;)Z": return host("gfxDrawRenderedImageObs");
+    case "java/awt/Graphics2D#drawString(Ljava/lang/String;FF)V": return host("gfxDrawStringF");
+    case "java/awt/Graphics2D#rotate(D)V": return host("gfxRotate");
+    case "java/awt/Graphics2D#rotate(DDD)V": return host("gfxRotateXY");
+    case "java/awt/Graphics2D#transform(Ljava/awt/geom/AffineTransform;)V": return host("gfxTransform");
+    case "java/awt/Graphics2D#setTransform(Ljava/awt/geom/AffineTransform;)V": return host("gfxSetTransform");
+    case "java/awt/Graphics2D#getTransform()Ljava/awt/geom/AffineTransform;": return host("gfxGetTransform");
+    case "java/awt/Graphics2D#scale(DD)V": return host("gfxScale");
+    case "java/awt/Graphics2D#shear(DD)V": return host("gfxShear");
+    case "java/awt/Graphics2D#setComposite(Ljava/awt/Composite;)V": return host("gfxSetComposite");
+    case "java/awt/Graphics2D#getComposite()Ljava/awt/Composite;": return host("gfxGetStroke");
+    case "java/awt/Graphics2D#setPaint(Ljava/awt/Paint;)V": return host("gfxSetPaint");
+    case "java/awt/Graphics2D#getPaint()Ljava/awt/Paint;": return host("gfxGetStroke");
+    case "java/awt/Graphics2D#setStroke(Ljava/awt/Stroke;)V": return host("gfxSetStroke");
+    case "java/awt/Graphics2D#getStroke()Ljava/awt/Stroke;": return host("gfxGetStroke");
+    case "java/awt/Graphics2D#fill(Ljava/awt/Shape;)V": return host("gfxFillShape");
+    case "java/awt/Graphics2D#draw(Ljava/awt/Shape;)V": return host("gfxDrawShape");
+    case "java/awt/Graphics2D#setColor(Ljava/awt/Color;)V": return host("gfxSetColor");
+    case "java/awt/Graphics2D#getColor()Ljava/awt/Color;": return host("gfxGetColor");
+    case "java/awt/Graphics2D#setFont(Ljava/awt/Font;)V": return host("gfxSetFont");
+    case "java/awt/Graphics2D#getFont()Ljava/awt/Font;": return host("gfxGetFont");
+    case "java/awt/Graphics2D#drawString(Ljava/lang/String;II)V": return host("gfxDrawString");
+    case "java/awt/Graphics2D#dispose()V": return host("gfxDispose");
+    case "java/awt/Graphics2D#create()Ljava/awt/Graphics2D;": return host("gfxCreate");
+    case "java/awt/Graphics2D#create(IIII)Ljava/awt/Graphics2D;": return host("gfxCreateXYWH");
+    case "java/awt/MouseInfo#getPointerInfo()Ljava/awt/PointerInfo;": return host("mouseInfoGetPtrInfo");
+    case "java/awt/MouseInfo#getNumberOfButtons()I": return host("mouseInfoGetNumButtons");
+    case "java/awt/PointerInfo#getLocation()Ljava/awt/Point;": return host("ptrInfoGetPoint");
+    case "java/awt/PointerInfo#getDeviceNumber()I": return host("ptrInfoGetDeviceNumber");
+    case "java/awt/Robot#createScreenCapture(Ljava/awt/Rectangle;)Ljava/awt/image/BufferedImage;": return host("robotCreateScreenCapture");
+    case "java/awt/Robot#getPixelColor(II)Ljava/awt/Color;": return host("robotGetPixelColor");
+    case "java/awt/Robot#mouseMove(II)V": return host("robotMouseMove");
+    case "java/awt/Robot#mousePress(I)V": return host("robotMousePress");
+    case "java/awt/Robot#mouseRelease(I)V": return host("robotMouseRelease");
+    case "java/awt/Robot#mouseWheel(I)V": return host("robotMouseWheel");
+    case "java/awt/Robot#keyPress(I)V": return host("robotKeyPress");
+    case "java/awt/Robot#keyRelease(I)V": return host("robotKeyRelease");
+    case "java/awt/Robot#delay(I)V": return host("robotDelay");
+    case "java/awt/Robot#isAutoDelay()Z": return host("robotIsAutoDelay");
+    case "java/awt/Robot#getAutoDelay()I": return host("robotGetAutoDelay");
+    case "java/awt/Robot#setAutoDelay(I)V": return host("robotSetAutoDelay");
+    case "java/awt/Robot#setAutoWaitForIdle(Z)V": return host("robotSetAutoWaitForIdle");
+    case "java/awt/Robot#getAutoWaitForIdle()Z": return host("robotGetAutoWaitForIdle");
+    case "java/awt/Robot#waitForIdle()V": return host("robotWaitForIdle");
+    case "javax/swing/JOptionPane#showMessageDialog(Ljava/awt/Component;Ljava/lang/Object;)V": return host("optPaneShowMsg");
+    case "javax/swing/JOptionPane#showMessageDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;I)V": return host("optPaneShowMsg4");
+    case "javax/swing/JOptionPane#showMessageDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;ILjavax/swing/Icon;)V": return host("optPaneShowMsgIcon");
+    case "javax/swing/JOptionPane#showMessageDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;I[Ljava/lang/Object;Ljava/lang/Object;)V": return host("optPaneShowMsgOpt");
+    case "javax/swing/JOptionPane#showConfirmDialog(Ljava/awt/Component;Ljava/lang/Object;)I": return host("optPaneShowConfirm");
+    case "javax/swing/JOptionPane#showConfirmDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;I)I": return host("optPaneShowConfirmIO");
+    case "javax/swing/JOptionPane#showConfirmDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;II)I": return host("optPaneShowConfirmIOOpt");
+    case "javax/swing/JOptionPane#showConfirmDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;II[Ljava/lang/Object;)I": return host("optPaneShowConfirmIOOptT");
+    case "javax/swing/JOptionPane#showInputDialog(Ljava/awt/Component;Ljava/lang/Object;)Ljava/lang/String;": return host("optPaneShowInput");
+    case "javax/swing/JOptionPane#showInputDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;": return host("optPaneShowInputSel");
+    case "javax/swing/JOptionPane#showInputDialog(Ljava/awt/Component;Ljava/lang/Object;I)Ljava/lang/String;": return host("optPaneShowInputSel");
+    case "javax/swing/JOptionPane#showInputDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;I)Ljava/lang/String;": return host("optPaneShowInput4");
+    case "javax/swing/JOptionPane#showInputDialog(Ljava/awt/Component;Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/String;ILjava/lang/Object;)Ljava/lang/String;": return host("optPaneShowInputOptObj");
+    case "javax/swing/JOptionPane#showInputDialog(Ljava/awt/Component;Ljava/lang/Object;[Ljava/lang/Object;Ljava/lang/String;I)Ljava/lang/String;": return host("optPaneShowInputOpt");
+    case "javax/swing/JOptionPane#showOptionDialog(Ljava/awt/Component;Ljava/lang/Object;Ljava/lang/String;IILjavax/swing/Icon;[Ljava/lang/Object;Ljava/lang/Object;)I": return host("optPaneShowOption");
+    case "javax/swing/JOptionPane#createDialog(Ljava/awt/Component;Ljava/lang/String;)Ljavax/swing/JDialog;": return host("optPaneCreateDialog");
+    case "javax/swing/JOptionPane#createDialog(Ljava/lang/String;Ljava/lang/String;)Ljavax/swing/JDialog;": return host("optPaneCreateDialog");
+    case "javax/swing/JOptionPane#getValue()Ljava/lang/Object;": return host("optPaneGetValue");
+    case "javax/swing/JOptionPane#getOptions()[Ljava/lang/Object;": return host("optPaneGetOptions");
+    case "javax/swing/JOptionPane#getInitialValue()Ljava/lang/Object;": return host("optPaneGetInitialValue");
+    case "javax/swing/JOptionPane#setValue(Ljava/lang/Object;)V": return host("optPaneSetValue");
+    case "javax/swing/JOptionPane#setOptions([Ljava/lang/Object;)V": return host("optPaneSetOptions");
+    case "javax/swing/JOptionPane#setInitialValue(Ljava/lang/Object;)V": return host("optPaneSetInitialValue");
+    case "javax/swing/JOptionPane#getMessage()Ljava/lang/Object;": return host("optPaneGetMessage");
+    case "javax/swing/JOptionPane#setMessage(Ljava/lang/Object;)V": return host("optPaneSetMessage");
+    case "javax/swing/JOptionPane#getMessageType()I": return host("optPaneGetMessageType");
+    case "javax/swing/JOptionPane#setMessageType(I)V": return host("optPaneSetMessageType");
+    case "javax/swing/JOptionPane#getOptionType()I": return host("optPaneGetOptionType");
+    case "javax/swing/JOptionPane#setOptionType(I)V": return host("optPaneSetOptionType");
+    case "javax/swing/UIManager#get(Ljava/lang/Object;)Ljava/lang/Object;": return host("uiMgrGet");
+    case "javax/swing/UIManager#get(Ljava/lang/Object;Ljava/util/Locale;)Ljava/lang/Object;": return host("uiMgrGet2");
+    case "javax/swing/UIManager#getBoolean(Ljava/lang/Object;)Z": return host("uiMgrGetBoolean");
+    case "javax/swing/UIManager#getBoolean(Ljava/lang/Object;Ljava/util/Locale;)Z": return host("uiMgrGetBoolean2");
+    case "javax/swing/UIManager#getInt(Ljava/lang/Object;)I": return host("uiMgrGetInt");
+    case "javax/swing/UIManager#getInt(Ljava/lang/Object;Ljava/util/Locale;)I": return host("uiMgrGetInt2");
+    case "javax/swing/UIManager#getString(Ljava/lang/Object;)Ljava/lang/String;": return host("uiMgrGetString");
+    case "javax/swing/UIManager#getString(Ljava/lang/Object;Ljava/util/Locale;)Ljava/lang/String;": return host("uiMgrGetString2");
+    case "javax/swing/UIManager#getColor(Ljava/lang/Object;)Ljava/awt/Color;": return host("uiMgrGetColor");
+    case "javax/swing/UIManager#getColor(Ljava/lang/Object;Ljava/util/Locale;)Ljava/awt/Color;": return host("uiMgrGetColor2");
+    case "javax/swing/UIManager#getFont(Ljava/lang/Object;)Ljava/awt/Font;": return host("uiMgrGetFont");
+    case "javax/swing/UIManager#getFont(Ljava/lang/Object;Ljava/util/Locale;)Ljava/awt/Font;": return host("uiMgrGetFont2");
+    case "javax/swing/UIManager#getIcon(Ljava/lang/Object;)Ljavax/swing/Icon;": return host("uiMgrGetIcon");
+    case "javax/swing/UIManager#getIcon(Ljava/lang/Object;Ljava/util/Locale;)Ljavax/swing/Icon;": return host("uiMgrGetIcon2");
+    case "javax/swing/UIManager#getBorder(Ljava/lang/Object;)Ljavax/swing/border/Border;": return host("uiMgrGetBorder");
+    case "javax/swing/UIManager#getBorder(Ljava/lang/Object;Ljava/util/Locale;)Ljavax/swing/border/Border;": return host("uiMgrGetBorder2");
+    case "javax/swing/UIManager#put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;": return host("uiMgrPut");
+    case "javax/swing/UIManager#getDefaults()Ljavax/swing/UIDefaults;": return host("uiMgrGetDefaults");
+    case "javax/swing/UIManager#getInstalledLookAndFeels()[Ljavax/swing/UIManager$LookAndFeelInfo;": return host("uiMgrGetInstalledLookAndFeels");
+    case "javax/swing/UIManager#getLookAndFeel()Ljavax/swing/LookAndFeel;": return host("uiMgrGetLookAndFeel");
+    case "javax/swing/UIManager#setLookAndFeel(Ljava/lang/String;)V": return host("uiMgrSetLookAndFeelS");
+    case "javax/swing/UIManager#setLookAndFeel(Ljavax/swing/LookAndFeel;)V": return host("uiMgrSetLookAndFeelC");
+    case "javax/swing/UIManager#getSystemLookAndFeelClassName()Ljava/lang/String;": return host("uiMgrGetSystemLookAndFeelClassName");
+    case "javax/swing/UIManager#getCrossPlatformLookAndFeelClassName()Ljava/lang/String;": return host("uiMgrGetCrossPlatformLookAndFeelClassName");
+    case "javax/swing/UIManager$LookAndFeelInfo#getName()Ljava/lang/String;": return host("lafInfoGetName");
+    case "javax/swing/UIManager$LookAndFeelInfo#getClassName()Ljava/lang/String;": return host("lafInfoGetClassName");
+    case "java/awt/BorderLayout#getHgap()I": return host("borderLayoutGetHgap");
+    case "java/awt/BorderLayout#getVgap()I": return host("borderLayoutGetVgap");
+    case "java/awt/BorderLayout#setHgap(I)V": return host("borderLayoutSetHgap");
+    case "java/awt/BorderLayout#setVgap(I)V": return host("borderLayoutSetVgap");
+    case "java/awt/BorderLayout#toString()Ljava/lang/String;": return host("borderLayoutToString");
+    case "java/awt/BorderLayout#addLayoutComponent(Ljava/lang/String;Ljava/awt/Component;)V": return host("blAdd");
+    case "java/awt/BorderLayout#minimumLayoutSize(Ljava/awt/Container;)Ljava/awt/Dimension;": return host("blMinSize");
+    case "java/awt/BorderLayout#preferredLayoutSize(Ljava/awt/Container;)Ljava/awt/Dimension;": return host("blPrefSize");
+    case "java/awt/BorderLayout#layoutContainer(Ljava/awt/Container;)V": return { type: "noop" };
+    case "java/awt/BorderLayout#removeLayoutComponent(Ljava/awt/Component;)V": return { type: "noop" };
+    case "javax/swing/JFileChooser#showOpenDialog(Ljava/awt/Component;)I": return host("chooserShowOpenDialog");
+    case "javax/swing/JFileChooser#showSaveDialog(Ljava/awt/Component;)I": return host("chooserShowSaveDialog");
+    case "javax/swing/JFileChooser#showDialog(Ljava/awt/Component;Ljava/lang/String;)I": return host("chooserShowDialog");
+    case "javax/swing/JFileChooser#getSelectedFile()Ljava/io/File;": return host("chooserGetSelectedFile");
+    case "javax/swing/JFileChooser#setSelectedFile(Ljava/io/File;)V": return host("chooserSetSelectedFile");
+    case "javax/swing/JFileChooser#getSelectedFiles()[Ljava/io/File;": return host("chooserGetSelectedFiles");
+    case "javax/swing/JFileChooser#setSelectedFiles([Ljava/io/File;)V": return host("chooserSetSelectedFiles");
+    case "javax/swing/JFileChooser#getCurrentDirectory()Ljava/io/File;": return host("chooserGetCurrentDirectory");
+    case "javax/swing/JFileChooser#setCurrentDirectory(Ljava/io/File;)V": return host("chooserSetCurrentDirectory");
+    case "javax/swing/JFileChooser#getFileFilter()Ljavax/swing/filechooser/FileFilter;": return host("chooserGetFileFilter");
+    case "javax/swing/JFileChooser#setFileFilter(Ljavax/swing/filechooser/FileFilter;)V": return host("chooserSetFileFilter");
+    case "javax/swing/JFileChooser#getFileSelectionMode()I": return host("chooserGetFileSelectionMode");
+    case "javax/swing/JFileChooser#setFileSelectionMode(I)V": return host("chooserSetFileSelectionMode");
+    case "javax/swing/JFileChooser#isMultiSelectionEnabled()Z": return host("chooserIsMultiSelectionEnabled");
+    case "javax/swing/JFileChooser#setMultiSelectionEnabled(Z)V": return host("chooserSetMultiSelectionEnabled");
+    case "javax/swing/JFileChooser#getDialogTitle()Ljava/lang/String;": return host("chooserGetDialogTitle");
+    case "javax/swing/JFileChooser#setDialogTitle(Ljava/lang/String;)V": return host("chooserSetDialogTitle");
+    case "javax/swing/JFileChooser#getDialogType()I": return host("chooserGetDialogType");
+    case "javax/swing/JFileChooser#setDialogType(I)V": return host("chooserSetDialogType");
+    case "javax/swing/JFileChooser#approveSelection()V": return host("chooserApproveSelection");
+    case "javax/swing/JFileChooser#cancelSelection()V": return host("chooserCancelSelection");
+    case "javax/swing/JFileChooser#rescanCurrentDirectory()V": return host("chooserRescanCurrentDirectory");
+    case "javax/swing/JFileChooser#setFileView(Ljavax/swing/filechooser/FileView;)V": return host("chooserSetFileView");
+    case "javax/swing/JFileChooser#getFileView()Ljavax/swing/filechooser/FileView;": return host("chooserGetFileView");
+    case "javax/swing/JFileChooser#ensureSelectedFileIsValid()Z": return host("chooserEnsuredSelectedFileIsValid");
+    case "javax/swing/JFileChooser#getAccessory()Ljava/awt/Component;": return host("chooserGetAccessory");
+    case "javax/swing/JFileChooser#setAccessory(Ljava/awt/Component;)V": return host("chooserSetAccessory");
+    case "javax/swing/JFileChooser#getAcceptAllFileFilter()Ljavax/swing/filechooser/FileNameExtensionFilter;": return host("chooserGetAcceptAll");
+    case "javax/swing/JFileChooser#getUI()Ljavax/swing/plaf/FileChooserUI;": return host("chooserGetUI");
+    case "javax/swing/JFileChooser#getUIClassID()Ljava/lang/String;": return host("chooserGetUIClassID");
+    case "javax/swing/filechooser/FileNameExtensionFilter#accept(Ljava/io/File;)Z": return host("fnFilterAccept");
+    case "javax/swing/filechooser/FileNameExtensionFilter#getDescription()Ljava/lang/String;": return host("fnFilterGetDescription");
+    case "javax/swing/filechooser/FileNameExtensionFilter#getExtensions()[Ljava/lang/String;": return host("fnFilterGetExtensions");
+    case "javax/swing/filechooser/FileNameExtensionFilter#setExtensions([Ljava/lang/String;)V": return host("fnFilterSetExtensions");
+    case "javax/swing/filechooser/FileNameExtensionFilter#setDescription(Ljava/lang/String;)V": return host("fnFilterSetDescription");
+    case "javax/swing/SwingUtilities#invokeLater(Ljava/lang/Runnable;)V": return { type: "dispatch", declaring: "java/lang/Runnable", name: "run", descriptor: "()V" };
+    case "javax/swing/SwingUtilities#invokeAndWait(Ljava/lang/Runnable;)V": return { type: "dispatch", declaring: "java/lang/Runnable", name: "run", descriptor: "()V" };
+    case "javax/swing/SwingUtilities#isEventDispatchThread()Z": return host("swingIsEventDispatchThread");
+    case "javax/swing/SwingUtilities#valueOf(Z)Ljava/lang/String;": return host("swingValueOfBool");
+    case "javax/swing/SwingUtilities#convertPoint(Ljava/awt/Component;IIZ)Ljava/awt/Point;": return host("swingConvertPointXY");
+    case "javax/swing/SwingUtilities#convertPoint(Ljava/awt/Component;Ljava/awt/Point;Z)Ljava/awt/Point;": return host("swingIdentityPoint2nd");
+    case "javax/swing/SwingUtilities#convertPointToScreen(Ljava/awt/Point;Ljava/awt/Component;)Ljava/awt/Point;": return host("swingIdentityPoint1st");
+    case "javax/swing/SwingUtilities#convertPointFromScreen(Ljava/awt/Point;Ljava/awt/Component;)Ljava/awt/Point;": return host("swingIdentityPoint1st");
+    case "javax/swing/SwingUtilities#getWindowAncestor(Ljava/awt/Component;)Ljava/awt/Window;": return host("swingGetWindowAncestor");
+    case "java/awt/Color#getRGB()I": return host("colorGetRGB");
+    case "java/awt/Color#getRed()I": return host("colorGetRed");
+    case "java/awt/Color#getGreen()I": return host("colorGetGreen");
+    case "java/awt/Color#getBlue()I": return host("colorGetBlue");
+    case "java/awt/Color#getAlpha()I": return host("colorGetAlpha");
+    case "java/awt/Color#brighter()Ljava/awt/Color;": return host("colorBrighter");
+    case "java/awt/Color#darker()Ljava/awt/Color;": return host("colorDarker");
+    case "java/awt/Color#equals(Ljava/lang/Object;)Z": return host("colorEquals");
+    case "java/awt/Color#hashCode()I": return host("colorHashCode");
+    case "java/awt/Color#toString()Ljava/lang/String;": return host("colorToString");
+    case "java/awt/Color#getHSBColor(FFF)Ljava/awt/Color;": return host("colorGetHSBColor");
+    case "java/awt/Color#RGBtoHSB(III[F)[F": return host("colorRGBtoHSB");
+    case "java/awt/Color#HSBtoRGB(FFF)I": return host("colorHSBtoRGB");
+    case "java/awt/Color#decode(Ljava/lang/String;)Ljava/awt/Color;": return host("colorDecode");
+    case "java/awt/Color#getColor(Ljava/lang/String;)Ljava/awt/Color;": return host("colorGetColor");
+    case "java/awt/Color#getColor(Ljava/lang/String;Ljava/awt/Color;)Ljava/awt/Color;": return host("colorGetColorDef");
+    case "java/awt/Color#getColorSpace()Ljava/awt/color/ColorSpace;": return host("colorGetColorSpace");
+    case "java/awt/Color#getTransparency()I": return host("colorGetTransparency");
+    case "java/awt/Color#getComponents(Ljava/awt/color/ColorSpace;)[F": return host("colorGetComponents");
+    case "java/awt/Color#getRGBComponents()[F": return host("colorGetRGBComponents");
+    case "java/awt/Color#getRGBColorComponents([F)[F": return host("colorGetRGBColorComponents");
+    case "java/awt/Color#getRGBColorComponents(Ljava/awt/color/ColorSpace;[F)[F": return host("colorGetRGBColorComponentsCS");
+    case "java/awt/Rectangle#toString()Ljava/lang/String;": return host("rectToString");
+    case "java/awt/Rectangle#equals(Ljava/lang/Object;)Z": return host("rectEquals");
+    case "java/awt/Rectangle#hashCode()I": return host("rectHashCode");
+    case "java/awt/Rectangle#getSize()Ljava/awt/Dimension;": return host("rectGetSize");
+    case "java/awt/Rectangle#getLocation()Ljava/awt/Point;": return host("rectGetLocation");
+    case "java/awt/Rectangle#getBounds()Ljava/awt/Rectangle;": return host("rectGetBounds");
+    case "java/awt/Rectangle#getCenterPoint()Ljava/awt/Point;": return host("rectGetCenterPoint");
+    case "java/awt/Rectangle#setBounds(IIII)V": return host("rectSetBounds4");
+    case "java/awt/Rectangle#setBounds(Ljava/awt/Rectangle;)V": return host("rectSetBoundsRect");
+    case "java/awt/Rectangle#setLocation(II)V": return host("rectSetLocationXY");
+    case "java/awt/Rectangle#setLocation(Ljava/awt/Point;)V": return host("rectSetLocationPt");
+    case "java/awt/Rectangle#setSize(II)V": return host("rectSetSizeWH");
+    case "java/awt/Rectangle#setSize(Ljava/awt/Dimension;)V": return host("rectSetSizeDim");
+    case "java/awt/Rectangle#translate(II)V": return host("rectTranslate");
+    case "java/awt/Rectangle#grow(II)V": return host("rectGrow");
+    case "java/awt/Rectangle#contains(II)Z": return host("rectContainsXY");
+    case "java/awt/Rectangle#contains(Ljava/awt/Point;)Z": return host("rectContainsPt");
+    case "java/awt/Rectangle#contains(Ljava/awt/Rectangle;)Z": return host("rectContainsRect");
+    case "java/awt/Rectangle#intersects(Ljava/awt/Rectangle;)Z": return host("rectIntersects");
+    case "java/awt/Rectangle#union(Ljava/awt/Rectangle;)V": return host("rectUnion");
+    case "java/awt/Rectangle#intersection(Ljava/awt/Rectangle;)V": return host("rectIntersection");
+    case "java/awt/Rectangle#add(Ljava/awt/Point;)V": return host("rectAddPt");
+    case "java/awt/Rectangle#add(Ljava/awt/Rectangle;)V": return host("rectAddRect");
+    case "java/awt/Rectangle#isEmpty()Z": return host("rectIsEmpty");
+    case "java/awt/Rectangle2D#getX()D": return host("rectGetX");
+    case "java/awt/Rectangle2D#getY()D": return host("rectGetY");
+    case "java/awt/Rectangle2D#getWidth()D": return host("rectGetWidthD");
+    case "java/awt/Rectangle2D#getHeight()D": return host("rectGetHeightD");
+    case "java/awt/Rectangle2D#getMinX()D": return host("rectGetMinX");
+    case "java/awt/Rectangle2D#getMinY()D": return host("rectGetMinY");
+    case "java/awt/Rectangle2D#getMaxX()D": return host("rectGetMaxX");
+    case "java/awt/Rectangle2D#getMaxY()D": return host("rectGetMaxY");
+    case "java/awt/Rectangle2D#getCenterX()D": return host("rectGetCenterX");
+    case "java/awt/Rectangle2D#getCenterY()D": return host("rectGetCenterY");
+    case "java/awt/Rectangle2D#setRect(DDDD)V": return host("rectSetRectD");
+    case "java/awt/Rectangle2D#setRect(Ljava/awt/geom/Rectangle2D;)V": return host("rectSetRectR2D");
+    case "java/awt/Rectangle2D#contains(DD)Z": return host("rectContainsDD");
+    case "java/awt/Rectangle2D#out()Z": return host("rectOutOfBounds");
+    case "java/awt/Insets#toString()Ljava/lang/String;": return host("insetsToString");
+    case "java/awt/Insets#clone()Ljava/lang/Object;": return host("insetsClone");
+    case "javax/swing/Icon#getIconWidth()I": return host("iconGetWidth");
+    case "javax/swing/Icon#getIconHeight()I": return host("iconGetHeight");
+    case "javax/swing/Icon#paintIcon(Ljava/awt/Component;Ljava/awt/Graphics;II)V": return host("iconPaint");
+    case "java/awt/geom/AffineTransform#getScaleX()D": return host("affineGetScaleX");
+    case "java/awt/geom/AffineTransform#getScaleY()D": return host("affineGetScaleY");
+    case "java/awt/geom/AffineTransform#getShearX()D": return host("affineGetShearX");
+    case "java/awt/geom/AffineTransform#getShearY()D": return host("affineGetShearY");
+    case "java/awt/geom/AffineTransform#getTranslateX()D": return host("affineGetTranslateX");
+    case "java/awt/geom/AffineTransform#getTranslateY()D": return host("affineGetTranslateY");
+    case "java/awt/geom/AffineTransform#setToIdentity()V": return host("affineSetIdentity");
+    case "java/awt/geom/AffineTransform#setToScale(DD)V": return host("affineSetToScale");
+    case "java/awt/geom/AffineTransform#setToScale(FF)V": return host("affineSetToScaleF");
+    case "java/awt/geom/AffineTransform#setToTranslation(DD)V": return host("affineSetToTranslation");
+    case "java/awt/geom/AffineTransform#setToTranslation(FF)V": return host("affineSetToTranslationF");
+    case "java/awt/geom/AffineTransform#setToRotation(D)V": return host("affineSetToRotation");
+    case "java/awt/geom/AffineTransform#setToRotation(DDD)V": return host("affineSetToRotationXY");
+    case "java/awt/geom/AffineTransform#setToShear(DD)V": return host("affineSetToShear");
+    case "java/awt/geom/AffineTransform#rotate(D)V": return host("affineRotate");
+    case "java/awt/geom/AffineTransform#rotate(DDD)V": return host("affineRotateXY");
+    case "java/awt/geom/AffineTransform#scale(DD)V": return host("affineScale");
+    case "java/awt/geom/AffineTransform#shear(DD)V": return host("affineShear");
+    case "java/awt/geom/AffineTransform#translate(DD)V": return host("affineTranslate");
+    case "java/awt/geom/AffineTransform#translate(FF)V": return host("affineTranslateF");
+    case "java/awt/geom/AffineTransform#concatenate(Ljava/awt/geom/AffineTransform;)V": return host("affineConcatenate");
+    case "java/awt/geom/AffineTransform#premultiply(Ljava/awt/geom/AffineTransform;)V": return host("affinePremultiply");
+    case "java/awt/geom/AffineTransform#createConcatenation(Ljava/awt/geom/AffineTransform;)Ljava/awt/geom/AffineTransform;": return host("affineCreateConcatenation");
+    case "java/awt/geom/AffineTransform#inverse()Ljava/awt/geom/AffineTransform;": return host("affineInverse");
+    case "java/awt/geom/AffineTransform#createInverse()Ljava/awt/geom/AffineTransform;": return host("affineCreateInverse");
+    case "java/awt/geom/AffineTransform#getDeterminant()D": return host("affineDeterminant");
+    case "java/awt/geom/AffineTransform#createTranslation(DD)Ljava/awt/geom/AffineTransform;": return host("affineCreateTranslationD");
+    case "java/awt/geom/AffineTransform#createTranslation(FF)Ljava/awt/geom/AffineTransform;": return host("affineCreateTranslationF");
+    case "java/awt/geom/AffineTransform#createRotation(D)Ljava/awt/geom/AffineTransform;": return host("affineCreateRotationD");
+    case "java/awt/geom/AffineTransform#createRotation(DDD)Ljava/awt/geom/AffineTransform;": return host("affineCreateRotationXY");
+    case "java/awt/geom/AffineTransform#createScale(DD)Ljava/awt/geom/AffineTransform;": return host("affineCreateScale");
+    case "java/awt/geom/AffineTransform#createShear(DD)Ljava/awt/geom/AffineTransform;": return host("affineCreateShear");
+    case "java/awt/geom/AffineTransform#clone()Ljava/lang/Object;": return host("affineClone");
+    case "java/awt/geom/AffineTransform#toString()Ljava/lang/String;": return host("affineToString");
+    case "java/awt/geom/AffineTransform#isIdentity()Z": return host("affineIsIdentity");
+    // ---- Java serialization subset ----
+    case "java/io/ObjectOutputStream#writeObject(Ljava/lang/Object;)V": return host("oosWriteObject");
+    case "java/io/ObjectOutputStream#writeInt(I)V": return host("oosWriteInt");
+    case "java/io/ObjectOutputStream#writeLong(J)V": return host("oosWriteLong");
+    case "java/io/ObjectOutputStream#writeDouble(D)V": return host("oosWriteDouble");
+    case "java/io/ObjectOutputStream#writeFloat(F)V": return host("oosWriteFloat");
+    case "java/io/ObjectOutputStream#writeBoolean(Z)V": return host("oosWriteBoolean");
+    case "java/io/ObjectOutputStream#writeByte(I)V": return host("oosWriteByte");
+    case "java/io/ObjectOutputStream#writeChar(I)V": return host("oosWriteChar");
+    case "java/io/ObjectOutputStream#writeShort(I)V": return host("oosWriteShort");
+    case "java/io/ObjectOutputStream#write(I)V": return host("oosWrite");
+    case "java/io/ObjectOutputStream#write([B)V": return host("oosWriteArr");
+    case "java/io/ObjectOutputStream#write([BII)V": return host("oosWriteBytes");
+    case "java/io/ObjectOutputStream#writeUTF(Ljava/lang/String;)V": return host("oosWriteUTF");
+    case "java/io/ObjectOutputStream#writeChars(Ljava/lang/String;)V": return host("oosWriteChars");
+    case "java/io/ObjectOutputStream#writeBytes(Ljava/lang/String;)V": return host("oosWriteBytesStr");
+    case "java/io/ObjectOutputStream#flush()V": return host("oosFlush");
+    case "java/io/ObjectOutputStream#close()V": return host("oosClose");
+    case "java/io/ObjectOutputStream#reset()V": return host("oosReset");
+    case "java/io/ObjectInputStream#readObject()Ljava/lang/Object;": return host("oisReadObject");
+    case "java/io/ObjectInputStream#readInt()I": return host("oisReadInt");
+    case "java/io/ObjectInputStream#readLong()J": return host("oisReadLong");
+    case "java/io/ObjectInputStream#readDouble()D": return host("oisReadDouble");
+    case "java/io/ObjectInputStream#readFloat()F": return host("oisReadFloat");
+    case "java/io/ObjectInputStream#readBoolean()Z": return host("oisReadBoolean");
+    case "java/io/ObjectInputStream#readByte()B": return host("oisReadByte");
+    case "java/io/ObjectInputStream#readUnsignedByte()I": return host("oisReadUnsignedByte");
+    case "java/io/ObjectInputStream#readChar()C": return host("oisReadChar");
+    case "java/io/ObjectInputStream#readShort()S": return host("oisReadShort");
+    case "java/io/ObjectInputStream#readUnsignedShort()I": return host("oisReadUnsignedShort");
+    case "java/io/ObjectInputStream#read()I": return host("oisRead");
+    case "java/io/ObjectInputStream#read([B)I": return host("oisReadArr");
+    case "java/io/ObjectInputStream#read([BII)I": return host("oisReadBytes");
+    case "java/io/ObjectInputStream#readUTF()Ljava/lang/String;": return host("oisReadUTF");
+    case "java/io/ObjectInputStream#readFully([B)V": return host("oisReadFully");
+    case "java/io/ObjectInputStream#readFully([BII)V": return host("oisReadFully3");
+    case "java/io/ObjectInputStream#available()I": return host("oisAvailable");
+    case "java/io/ObjectInputStream#close()V": return host("oisClose");
+    case "java/io/ObjectInputStream#skip(J)J": return host("oisSkip");
+    case "java/io/ObjectInputStream#mark(I)V": return host("oisMark");
+    case "java/io/ObjectInputStream#reset()V": return host("oisResetMark");
+    case "java/io/ObjectInputStream#markSupported()Z": return host("oisMarkSupported");
     // PrintStream (System.out / System.err)
     default:
       break;
@@ -2611,7 +3695,19 @@ export function assessTranslation(
             const plan = classifyExternalCall(ref.owner, ref.name, ref.descriptor, kindName);
             if (plan.type === "host") usedImports.add(plan.importName);
             else if (plan.type === "unsupported") addReason(where, plan.reason);
-            else if (plan.type === "inline") { /* no imports */ }
+            else if (plan.type === "dispatch") {
+              // e.g. SwingUtilities.invokeLater(r) lowers to r.run(): enqueue
+              // every guest implementor so emit can build the dispatch group.
+              for (const cname of ctx.classes.keys()) {
+                if (isAssignableTo(ctx, cname, plan.declaring)) {
+                  const impl = resolveMethodFrom(ctx, cname, plan.name, plan.descriptor);
+                  if (impl) queue.push(impl);
+                }
+              }
+              const declImpl = resolveMethodFrom(ctx, plan.declaring, plan.name, plan.descriptor);
+              if (declImpl) queue.push(declImpl);
+            }
+            else if (plan.type === "inline" || plan.type === "noop" || plan.type === "printlnObject") { /* handled by emit; no import needed */ }
             else if (plan.type === "stub") { /* best-effort: recorded in stubs via unsupportedOrStub */ }
             else addReason(where, `Static call ${ref.owner}.${ref.name} could not be resolved`);
           } else if (kindName === "invokespecial") {
@@ -2742,6 +3838,9 @@ export function assessTranslation(
 }
 
 export function classifyCtor(owner: string, desc: string): CallPlan {
+  // Auxiliary handle types (Font, FileFilter, ...) allocate as plain shells;
+  // only their identity matters to guest code.
+  if (PSEUDO_AUX_CLASSES[owner] !== undefined && owner !== "java/awt/geom/AffineTransform") return { type: "noop" };
   if (isThrowableFamily(owner)) {
     if (desc === "()V" || desc === "(Ljava/lang/Throwable;)V") return { type: "noop" };
     if (desc === "(Ljava/lang/String;)V") return { type: "host", importName: "excInitMsg" };
@@ -2827,6 +3926,48 @@ export function classifyCtor(owner: string, desc: string): CallPlan {
     case "java/awt/Dimension#<init>()V": return { type: "host", importName: "dimInit" };
     case "java/awt/Dimension#<init>(II)V": return { type: "host", importName: "dimInitWH" };
     case "java/awt/Dimension#<init>(Ljava/awt/Dimension;)V": return { type: "host", importName: "dimInitDim" };
+    case "java/awt/image/BufferedImage#<init>(III)V": return { type: "host", importName: "bufImgInitType" };
+    case "java/awt/image/BufferedImage#<init>(IIILjava/awt/image/ColorModel;)V": return { type: "host", importName: "bufImgInitCM" };
+    case "java/awt/image/BufferedImage#<init>(IILjava/awt/image/ColorModel;)V": return { type: "host", importName: "bufImgInit" };
+    case "java/awt/Canvas#<init>()V": return { type: "noop" };
+    case "java/awt/Canvas#<init>(Ljava/awt/GraphicsConfiguration;)V": return { type: "noop" };
+    case "java/awt/PointerInfo#<init>(Ljava/awt/Point;I)V": return { type: "host", importName: "ptrInfoInit" };
+    case "java/awt/Robot#<init>()V": return { type: "host", importName: "robotInit" };
+    case "java/awt/Robot#<init>(Ljava/awt/GraphicsConfiguration;)V": return { type: "host", importName: "robotInitGC" };
+    case "java/awt/Color#<init>(I)V": return { type: "host", importName: "colorInit" };
+    case "java/awt/Color#<init>(III)V": return { type: "host", importName: "colorInitRGB" };
+    case "java/awt/Color#<init>(IIII)V": return { type: "host", importName: "colorInitRGBA" };
+    case "java/awt/Color#<init>(FFF)V": return { type: "host", importName: "colorInitF" };
+    case "java/awt/Color#<init>(FFFF)V": return { type: "host", importName: "colorInitF4" };
+    case "java/awt/Color#<init>(FFFI)V": return { type: "host", importName: "colorInitHSB4" };
+    case "java/awt/Color#<init>(IZ)V": return { type: "host", importName: "colorInitHex" };
+    case "java/awt/Rectangle#<init>()V": return { type: "host", importName: "rectInit" };
+    case "java/awt/Rectangle#<init>(IIII)V": return { type: "host", importName: "rectInit4" };
+    case "java/awt/Rectangle#<init>(Ljava/awt/Rectangle;)V": return { type: "host", importName: "rectInitRect" };
+    case "java/awt/Rectangle#<init>(Ljava/awt/Point;Ljava/awt/Dimension;)V": return { type: "host", importName: "rectInitPD" };
+    case "java/awt/Rectangle#<init>(Ljava/awt/Point;)V": return { type: "host", importName: "rectInitPt" };
+    case "java/awt/Rectangle#<init>(Ljava/awt/Dimension;)V": return { type: "host", importName: "rectInitDim" };
+    case "java/awt/Insets#<init>(IIII)V": return { type: "host", importName: "insetsInit4" };
+    case "java/awt/BorderLayout#<init>()V": return { type: "host", importName: "borderLayoutInit0" };
+    case "java/awt/BorderLayout#<init>(II)V": return { type: "host", importName: "borderLayoutInit" };
+    case "javax/swing/JOptionPane#<init>()V": return { type: "host", importName: "optPaneInit" };
+    case "javax/swing/JOptionPane#<init>(Ljava/lang/Object;)V": return { type: "host", importName: "optPaneInitMsg" };
+    case "javax/swing/JOptionPane#<init>(Ljava/lang/Object;I)V": return { type: "host", importName: "optPaneInitMsgType" };
+    case "javax/swing/JOptionPane#<init>(Ljava/lang/Object;Ljava/lang/String;I)V": return { type: "host", importName: "optPaneInitMsgTypeT" };
+    case "javax/swing/JOptionPane#<init>(Ljava/lang/Object;Ljava/lang/String;IILjavax/swing/Icon;[Ljava/lang/Object;Ljava/lang/Object;)V": return { type: "host", importName: "optPaneInitFull" };
+    case "javax/swing/JFileChooser#<init>()V": return { type: "host", importName: "chooserInit" };
+    case "javax/swing/JFileChooser#<init>(Ljava/lang/String;)V": return { type: "host", importName: "chooserInitPath" };
+    case "javax/swing/JFileChooser#<init>(Ljava/io/File;)V": return { type: "host", importName: "chooserInitFile" };
+    case "javax/swing/JFileChooser#<init>(Ljavax/swing/filechooser/FileSystemView;)V": return { type: "host", importName: "chooserInitView" };
+    case "javax/swing/filechooser/FileNameExtensionFilter#<init>([Ljava/lang/String;)V": return { type: "host", importName: "fnFilterInit" };
+    case "javax/swing/filechooser/FileNameExtensionFilter#<init>(Ljava/lang/String;[Ljava/lang/String;)V": return { type: "host", importName: "fnFilterInitDesc" };
+    case "java/awt/geom/AffineTransform#<init>()V": return { type: "host", importName: "affineInit" };
+    case "java/awt/geom/AffineTransform#<init>(DDDDDD)V": return { type: "host", importName: "affineInit6D" };
+    case "java/awt/geom/AffineTransform#<init>(FFFF)V": return { type: "host", importName: "affineInit4F" };
+    case "java/awt/geom/AffineTransform#<init>(DD)V": return { type: "host", importName: "affineInit2D" };
+    case "java/awt/geom/AffineTransform#<init>(FF)V": return { type: "host", importName: "affineInit2F" };
+    case "java/io/ObjectOutputStream#<init>(Ljava/io/OutputStream;)V": return { type: "host", importName: "oosInit" };
+    case "java/io/ObjectInputStream#<init>(Ljava/io/InputStream;)V": return { type: "host", importName: "oisInit" };
     default:
       if (isJdkClass(owner)) return unsupportedOrStub(owner, "<init>", desc, `Constructor ${owner.replace(/\//g, ".")}${desc} is not supported`);
       return unsupportedOrStub(owner, "<init>", desc, `Constructor of missing external class ${owner.replace(/\//g, ".")}${desc}`);
@@ -2916,10 +4057,17 @@ export interface TranslateOptions {
   bestEffort?: boolean;
 }
 
+export interface SerialFieldMeta { name: string; tc: string; off: number; transient: boolean }
+export interface SerialClassMeta { super: string | null; size: number; fields: SerialFieldMeta[] }
+
 export interface TranslateResult {
   wasm: Uint8Array;
   classNames: string[]; // index = classId offset list for host objToString
   classIdByName: Record<string, number>;
+  /** Java-serialization field metadata per class (name -> meta), for the
+   *  host's ObjectOutputStream/ObjectInputStream subset. Only classes the
+   *  fields/layout machinery knows are present. */
+  serialMeta: Record<string, SerialClassMeta>;
   entryKey: string;
   functionCount: number;
   importCount: number;
@@ -3104,6 +4252,13 @@ function translateToWasmInner(
     pseudoStaticPtrOf.set(key, strCursor);
     strCursor += 16;
   }
+  // BorderLayout constraint strings (NORTH="North", ...): written as real
+  // interned String objects in the data section below.
+  for (const [key, value] of Object.entries(PSEUDO_STRING_STATICS)) {
+    pseudoStaticPtrOf.set(key, strCursor);
+    const bufLen = 4 + new TextEncoder().encode(value).length;
+    strCursor += alignUp(12 + alignUp(bufLen, 4), 8);
+  }
 
   // -- static area ----------------------------------------------------------
   const sortedClasses = [...ctx.classes.keys()].sort();
@@ -3186,10 +4341,43 @@ function translateToWasmInner(
   const classNames: string[] = [];
   const maxId = Math.max(...[...classNamesById.keys()], 0);
   for (let i = 0; i <= maxId; i++) classNames[i] = classNamesById.get(i) ?? "";
+  // Serialization metadata: per-class serializable (non-static) fields with
+  // heap offsets + typecodes, superclass chain link, and instance size.
+  const serialMeta: Record<string, SerialClassMeta> = {};
+  for (const cname of ctx.classIds.keys()) {
+    if (cname.startsWith("[")) continue;
+    const layout = getLayout(ctx, cname);
+    const fields: SerialFieldMeta[] = [];
+    const isPseudoValue = !ctx.classes.has(cname) && PSEUDO_FIELDS[cname] !== undefined;
+    if (isPseudoValue) {
+      for (const f of layout.fields.values()) {
+        fields.push({ name: f.name, tc: f.descriptor, off: f.offset, transient: false });
+      }
+    } else if (ctx.classes.has(cname)) {
+      // Own declared instance fields only; the host flattens the hierarchy
+      // (superclass-first) via the `super` links, mirroring the nested
+      // classdesc structure of the Java serialization stream format.
+      const cf = ctx.classes.get(cname)!;
+      for (const fld of cf.fields) {
+        if ((fld.access & ACC_STATIC) !== 0) continue;
+        const fl = layout.fields.get(`${fld.name}:${fld.descriptor}`);
+        if (!fl) continue;
+        fields.push({
+          name: fld.name, tc: fld.descriptor, off: fl.offset,
+          transient: (fld.access & 0x0080) !== 0,
+        });
+      }
+    } else {
+      continue;
+    }
+    const sup = ctx.classes.get(cname)?.superClass ?? (PSEUDO_SUPER[cname] ?? [])[0] ?? null;
+    serialMeta[cname] = { super: sup === "java/lang/Object" ? null : sup, size: layout.instanceSize, fields };
+  }
   return {
     wasm,
     classNames,
     classIdByName: Object.fromEntries(ctx.classIds),
+    serialMeta,
     entryKey: coverage.entryKey,
     functionCount: totalFuncs,
     importCount: HOST_IMPORTS.length,
@@ -3337,6 +4525,21 @@ function buildModule(args: BuildArgs): { bytes: number[]; bodies: number[][]; wa
       segments.push([0x00, 0x41, ...sleb(ptr), 0x0b, ...uleb(img3.length), ...img3]);
     }
     for (const [key, ptr] of args.pseudoStaticPtrOf) {
+      const stringValue = PSEUDO_STRING_STATICS[key];
+      if (stringValue !== undefined) {
+        // Real interned String image (same layout as stringPtrOf entries).
+        const bufBytes = enc.encode(stringValue);
+        const bufSize = alignUp(4 + bufBytes.length, 4);
+        const objSize = alignUp(12 + bufSize, 8);
+        const imgS = new Uint8Array(objSize);
+        const dvS = new DataView(imgS.buffer);
+        dvS.setInt32(0, CLASS_IDS.STRING, true);
+        dvS.setInt32(4, ptr + 8, true);
+        dvS.setInt32(8, bufBytes.length, true);
+        imgS.set(bufBytes, 12);
+        segments.push([0x00, 0x41, ...sleb(ptr), 0x0b, ...uleb(imgS.length), ...imgS]);
+        continue;
+      }
       const owner = key.slice(0, key.lastIndexOf("."));
       const imgP = new Uint8Array(16);
       new DataView(imgP.buffer).setInt32(0, classIdOf(args.ctx, owner), true);

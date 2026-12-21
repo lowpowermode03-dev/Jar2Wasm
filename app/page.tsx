@@ -838,6 +838,7 @@ function ResultSection({ item, config }: { item: QueueItem; config: ConversionCo
         mode="worker"
         wasmBytes={result.translated.wasm}
         classNames={result.translated.classNames}
+        serialMeta={result.translated.serialMeta}
         title="Run the translated application"
         autoRun={autoRun}
       />
