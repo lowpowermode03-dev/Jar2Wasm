@@ -16,7 +16,9 @@ Rust, or Emscripten installation is needed; nothing is uploaded to a server.
    - **B · Bytecode → WASM translation** — real JVM-to-WebAssembly translation:
      `.class` files are parsed and emitted as a WASM module with a host runtime.
      Refused when coverage finds unsupported constructs (native methods,
-     monitors, jsr/ret, non-whitelisted JDK APIs, …) — never silently faked.
+     jsr/ret, multianewarray, non-whitelisted JDK APIs, …) — never silently
+     faked. (`monitorenter`/`monitorexit` compile away as no-ops: the
+     runtime is single-threaded, so uncontended locks cost nothing.)
      The translated subset includes try/catch + `athrow` exception handling
      and a TeaVM-inspired classlib surface (Math, radix parse/format, bit
      utilities, Character casing, Throwable messages), plus bundled
@@ -91,8 +93,11 @@ Strategy B targets console-style applications over a whitelisted JDK surface
 (System.out printing, String/StringBuilder operations, boxing, arrays,
 inheritance + virtual dispatch, tableswitch/lookupswitch, invokedynamic
 string concatenation, Math helpers, collections, in-memory IO, Random,
-BigInteger — see the strategy B notes above). Native methods, threads,
-monitors, GUI, networking/file IO, NIO and reflection are reported as
-blockers (strategy D), not emulated, and HashMap/HashSet iteration follows
+BigInteger — see the strategy B notes above). `java.io.File`, file streams,
+`RandomAccessFile`, `java.net.URL` value semantics and the AWT `Point`/
+`Dimension` value classes are implemented over an in-memory virtual file
+system and pure parsing/equality. Native methods, threads, GUI, sockets and
+URL network I/O, NIO and reflection are reported as blockers (strategy D),
+not emulated, and HashMap/HashSet iteration follows
 insertion order rather than JDK bucket order. See the in-app Documentation
 page for the full list.

@@ -89,6 +89,15 @@ export const CLASS_IDS = {
   ILLEGAL_STATE_EXCEPTION: 54,
   UNSUPPORTED_OP_EXCEPTION: 55,
   ILLEGAL_ARGUMENT_EXCEPTION: 56,
+  FILE: 57,
+  FILE_INPUT_STREAM: 58,
+  FILE_OUTPUT_STREAM: 59,
+  RANDOM_ACCESS_FILE: 60,
+  URL: 61,
+  POINT: 62,
+  DIMENSION: 63,
+  AWT_EXCEPTION: 64,
+  FILE_NOT_FOUND_EXCEPTION: 65,
   ARRAY: -1,
 } as const;
 
@@ -148,6 +157,15 @@ const PSEUDO_SUPER: Record<string, string[]> = {
   "java/io/PrintWriter": ["java/io/Writer", "java/lang/Object"],
   "java/math/BigInteger": ["java/lang/Number", "java/lang/Object"],
   "java/lang/IllegalArgumentException": ["java/lang/RuntimeException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/io/File": ["java/lang/Object"],
+  "java/io/FileInputStream": ["java/io/InputStream", "java/lang/Object"],
+  "java/io/FileOutputStream": ["java/io/OutputStream", "java/lang/Object"],
+  "java/io/RandomAccessFile": ["java/lang/Object"],
+  "java/io/FileNotFoundException": ["java/io/IOException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/net/URL": ["java/lang/Object"],
+  "java/awt/Point": ["java/awt/Point2D", "java/lang/Object"],
+  "java/awt/Dimension": ["java/lang/Object"],
+  "java/awt/AWTException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
 };
 
 const PSEUDO_INTERFACES: Record<string, string[]> = {
@@ -179,6 +197,15 @@ const PSEUDO_INTERFACES: Record<string, string[]> = {
   "java/util/StringTokenizer": ["java/util/Enumeration"],
   "java/math/BigInteger": ["java/lang/Comparable"],
   "java/lang/StringBuffer": ["java/lang/CharSequence", "java/lang/Comparable", "java/io/Serializable"],
+  "java/io/File": ["java/lang/Object"],
+  "java/io/FileInputStream": ["java/io/InputStream", "java/lang/Object"],
+  "java/io/FileOutputStream": ["java/io/OutputStream", "java/lang/Object"],
+  "java/io/RandomAccessFile": ["java/lang/Object"],
+  "java/io/FileNotFoundException": ["java/io/IOException", "java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
+  "java/net/URL": ["java/lang/Object"],
+  "java/awt/Point": ["java/awt/Point2D", "java/lang/Object"],
+  "java/awt/Dimension": ["java/lang/Object"],
+  "java/awt/AWTException": ["java/lang/Exception", "java/lang/Throwable", "java/lang/Object"],
 };
 
 const PSEUDO_SIZE: Record<string, number> = {
@@ -238,6 +265,15 @@ const PSEUDO_SIZE: Record<string, number> = {
   "java/io/PrintWriter": 16,
   "java/math/BigInteger": 16,
   "java/lang/IllegalArgumentException": 32,
+  "java/io/File": 16,
+  "java/io/FileInputStream": 16,
+  "java/io/FileOutputStream": 16,
+  "java/io/RandomAccessFile": 16,
+  "java/io/FileNotFoundException": 32,
+  "java/net/URL": 16,
+  "java/awt/Point": 16,
+  "java/awt/Dimension": 16,
+  "java/awt/AWTException": 32,
 };
 
 const PSEUDO_CLASS_OF: Record<string, number> = {
@@ -297,6 +333,15 @@ const PSEUDO_CLASS_OF: Record<string, number> = {
   "java/lang/IllegalStateException": CLASS_IDS.ILLEGAL_STATE_EXCEPTION,
   "java/lang/UnsupportedOperationException": CLASS_IDS.UNSUPPORTED_OP_EXCEPTION,
   "java/lang/IllegalArgumentException": CLASS_IDS.ILLEGAL_ARGUMENT_EXCEPTION,
+  "java/io/File": CLASS_IDS.FILE,
+  "java/io/FileInputStream": CLASS_IDS.FILE_INPUT_STREAM,
+  "java/io/FileOutputStream": CLASS_IDS.FILE_OUTPUT_STREAM,
+  "java/io/RandomAccessFile": CLASS_IDS.RANDOM_ACCESS_FILE,
+  "java/io/FileNotFoundException": CLASS_IDS.FILE_NOT_FOUND_EXCEPTION,
+  "java/net/URL": CLASS_IDS.URL,
+  "java/awt/Point": CLASS_IDS.POINT,
+  "java/awt/Dimension": CLASS_IDS.DIMENSION,
+  "java/awt/AWTException": CLASS_IDS.AWT_EXCEPTION,
 };
 
 
@@ -357,6 +402,15 @@ export const PSEUDO_ID_MAP: Record<string, number> = {
   "java/lang/IllegalStateException": CLASS_IDS.ILLEGAL_STATE_EXCEPTION,
   "java/lang/UnsupportedOperationException": CLASS_IDS.UNSUPPORTED_OP_EXCEPTION,
   "java/lang/IllegalArgumentException": CLASS_IDS.ILLEGAL_ARGUMENT_EXCEPTION,
+  "java/io/File": CLASS_IDS.FILE,
+  "java/io/FileInputStream": CLASS_IDS.FILE_INPUT_STREAM,
+  "java/io/FileOutputStream": CLASS_IDS.FILE_OUTPUT_STREAM,
+  "java/io/RandomAccessFile": CLASS_IDS.RANDOM_ACCESS_FILE,
+  "java/io/FileNotFoundException": CLASS_IDS.FILE_NOT_FOUND_EXCEPTION,
+  "java/net/URL": CLASS_IDS.URL,
+  "java/awt/Point": CLASS_IDS.POINT,
+  "java/awt/Dimension": CLASS_IDS.DIMENSION,
+  "java/awt/AWTException": CLASS_IDS.AWT_EXCEPTION,
 };
 
 export const OUT_PTR = 8;
@@ -741,6 +795,108 @@ export const HOST_IMPORTS: HostImportSpec[] = [
   { name: "tokenizerNextDelims", params: ["i32", "i32"], results: ["i32"] },
   { name: "swriterWriteFullArray", params: ["i32", "i32"], results: [] },
   { name: "swriterGetBuffer", params: ["i32"], results: ["i32"] },
+  // --- java.io.File family (in-memory VFS) ---
+  { name: "fileInitPath", params: ["i32", "i32"], results: [] },
+  { name: "fileInitParentChild", params: ["i32", "i32", "i32"], results: [] },
+  { name: "fileInitParentFileChild", params: ["i32", "i32", "i32"], results: [] },
+  { name: "fileGetPath", params: ["i32"], results: ["i32"] },
+  { name: "fileGetName", params: ["i32"], results: ["i32"] },
+  { name: "fileGetParent", params: ["i32"], results: ["i32"] },
+  { name: "fileGetParentFile", params: ["i32"], results: ["i32"] },
+  { name: "fileGetAbsPath", params: ["i32"], results: ["i32"] },
+  { name: "fileExists", params: ["i32"], results: ["i32"] },
+  { name: "fileIsFile", params: ["i32"], results: ["i32"] },
+  { name: "fileIsDirectory", params: ["i32"], results: ["i32"] },
+  { name: "fileLength", params: ["i32"], results: ["i64"] },
+  { name: "fileDelete", params: ["i32"], results: ["i32"] },
+  { name: "fileMkdir", params: ["i32"], results: ["i32"] },
+  { name: "fileMkdirs", params: ["i32"], results: ["i32"] },
+  { name: "fileRenameTo", params: ["i32", "i32"], results: ["i32"] },
+  { name: "fileListStr", params: ["i32"], results: ["i32"] },
+  { name: "fileCanRead", params: ["i32"], results: ["i32"] },
+  { name: "fileCanWrite", params: ["i32"], results: ["i32"] },
+  { name: "fileCanExecute", params: ["i32"], results: ["i32"] },
+  { name: "fileCreateNewFile", params: ["i32"], results: ["i32"] },
+  { name: "fileLastModified", params: ["i32"], results: ["i64"] },
+  { name: "fileToString", params: ["i32"], results: ["i32"] },
+  { name: "fileEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "fileHashCode", params: ["i32"], results: ["i32"] },
+  { name: "fileCompareTo", params: ["i32", "i32"], results: ["i32"] },
+  { name: "fisInitPath", params: ["i32", "i32"], results: [] },
+  { name: "fisInitFile", params: ["i32", "i32"], results: [] },
+  { name: "fisRead", params: ["i32"], results: ["i32"] },
+  { name: "fisReadBytes", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "fisReadAll", params: ["i32", "i32"], results: ["i32"] },
+  { name: "fisAvailable", params: ["i32"], results: ["i32"] },
+  { name: "fisClose", params: ["i32"], results: [] },
+  { name: "fisSkip", params: ["i32", "i64"], results: ["i64"] },
+  { name: "fosInitPath", params: ["i32", "i32"], results: [] },
+  { name: "fosInitPathAppend", params: ["i32", "i32", "i32"], results: [] },
+  { name: "fosInitFile", params: ["i32", "i32"], results: [] },
+  { name: "fosInitFileAppend", params: ["i32", "i32", "i32"], results: [] },
+  { name: "fosWriteInt", params: ["i32", "i32"], results: [] },
+  { name: "fosWriteBytes", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "fosWriteAll", params: ["i32", "i32"], results: [] },
+  { name: "fosFlush", params: ["i32"], results: [] },
+  { name: "fosClose", params: ["i32"], results: [] },
+  { name: "rafInitPath", params: ["i32", "i32", "i32"], results: [] },
+  { name: "rafInitFile", params: ["i32", "i32", "i32"], results: [] },
+  { name: "rafRead", params: ["i32"], results: ["i32"] },
+  { name: "rafReadBytes", params: ["i32", "i32", "i32", "i32"], results: ["i32"] },
+  { name: "rafReadAll", params: ["i32", "i32"], results: ["i32"] },
+  { name: "rafWriteInt", params: ["i32", "i32"], results: [] },
+  { name: "rafWriteBytes", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "rafWriteAll", params: ["i32", "i32"], results: [] },
+  { name: "rafSeek", params: ["i32", "i64"], results: [] },
+  { name: "rafPos", params: ["i32"], results: ["i64"] },
+  { name: "rafLength", params: ["i32"], results: ["i64"] },
+  { name: "rafSetLength", params: ["i32", "i64"], results: [] },
+  { name: "rafClose", params: ["i32"], results: [] },
+  // --- java.net.URL value semantics (no connections) ---
+  { name: "urlInitSpec", params: ["i32", "i32"], results: [] },
+  { name: "urlInit3", params: ["i32", "i32", "i32", "i32"], results: [] },
+  { name: "urlInitCtx", params: ["i32", "i32", "i32"], results: [] },
+  { name: "urlGetProtocol", params: ["i32"], results: ["i32"] },
+  { name: "urlGetHost", params: ["i32"], results: ["i32"] },
+  { name: "urlGetPort", params: ["i32"], results: ["i32"] },
+  { name: "urlGetDefaultPort", params: ["i32"], results: ["i32"] },
+  { name: "urlGetPath", params: ["i32"], results: ["i32"] },
+  { name: "urlGetFile", params: ["i32"], results: ["i32"] },
+  { name: "urlGetQuery", params: ["i32"], results: ["i32"] },
+  { name: "urlGetRef", params: ["i32"], results: ["i32"] },
+  { name: "urlGetAuthority", params: ["i32"], results: ["i32"] },
+  { name: "urlGetUserInfo", params: ["i32"], results: ["i32"] },
+  { name: "urlToString", params: ["i32"], results: ["i32"] },
+  { name: "urlEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "urlHashCode", params: ["i32"], results: ["i32"] },
+  { name: "urlSameFile", params: ["i32", "i32"], results: ["i32"] },
+  // --- java.awt value classes (heap fields x/y/width/height) ---
+  { name: "pointInit", params: ["i32"], results: [] },
+  { name: "pointInitXY", params: ["i32", "i32", "i32"], results: [] },
+  { name: "pointInitPoint", params: ["i32", "i32"], results: [] },
+  { name: "pointMove", params: ["i32", "i32", "i32"], results: [] },
+  { name: "pointTranslate", params: ["i32", "i32", "i32"], results: [] },
+  { name: "pointGetLocation", params: ["i32"], results: ["i32"] },
+  { name: "pointSetLocationXY", params: ["i32", "i32", "i32"], results: [] },
+  { name: "pointSetLocationPoint", params: ["i32", "i32"], results: [] },
+  { name: "pointSetLocationDD", params: ["i32", "f64", "f64"], results: [] },
+  { name: "pointGetX", params: ["i32"], results: ["f64"] },
+  { name: "pointGetY", params: ["i32"], results: ["f64"] },
+  { name: "pointEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "pointHashCode", params: ["i32"], results: ["i32"] },
+  { name: "pointToString", params: ["i32"], results: ["i32"] },
+  { name: "dimInit", params: ["i32"], results: [] },
+  { name: "dimInitWH", params: ["i32", "i32", "i32"], results: [] },
+  { name: "dimInitDim", params: ["i32", "i32"], results: [] },
+  { name: "dimSetSizeWH", params: ["i32", "i32", "i32"], results: [] },
+  { name: "dimSetSizeDim", params: ["i32", "i32"], results: [] },
+  { name: "dimSetSizeDD", params: ["i32", "f64", "f64"], results: [] },
+  { name: "dimGetSize", params: ["i32"], results: ["i32"] },
+  { name: "dimGetWidth", params: ["i32"], results: ["f64"] },
+  { name: "dimGetHeight", params: ["i32"], results: ["f64"] },
+  { name: "dimEquals", params: ["i32", "i32"], results: ["i32"] },
+  { name: "dimHashCode", params: ["i32"], results: ["i32"] },
+  { name: "dimToString", params: ["i32"], results: ["i32"] },
 ];
 
 const HOST_INDEX = new Map(HOST_IMPORTS.map((h, i) => [h.name, i]));
@@ -881,6 +1037,21 @@ export function resolveMethodFrom(ctx: TranslatorContext, startClass: string, na
   return null;
 }
 
+/** Heap fields for hosted value classes (java.awt geometry types). These
+ *  objects live in the WASM heap like ordinary instances; the host reads
+ *  and writes the same offsets, so `point.x` in Java bytecode and the
+ *  host's arithmetic agree by construction. */
+const PSEUDO_FIELDS: Record<string, { name: string; descriptor: string }[]> = {
+  "java/awt/Point": [
+    { name: "x", descriptor: "I" },
+    { name: "y", descriptor: "I" },
+  ],
+  "java/awt/Dimension": [
+    { name: "width", descriptor: "I" },
+    { name: "height", descriptor: "I" },
+  ],
+};
+
 export function getLayout(ctx: TranslatorContext, className: string): ClassLayout {
   const cached = ctx.layouts.get(className);
   if (cached) return cached;
@@ -891,6 +1062,18 @@ export function getLayout(ctx: TranslatorContext, className: string): ClassLayou
   ctx.layouts.set(className, layout); // early set to break cycles
   if (!cf) {
     layout.instanceSize = PSEUDO_SIZE[className] ?? 16;
+    const pfields = PSEUDO_FIELDS[className];
+    if (pfields) {
+      let off = 8;
+      for (const f of pfields) {
+        const t = parseFieldDescriptor(f.descriptor);
+        const { size, align } = fieldSizeAlign(t);
+        off = alignUp(off, align);
+        layout.fields.set(`${f.name}:${f.descriptor}`, { offset: off, type: t, name: f.name, descriptor: f.descriptor });
+        off += size;
+      }
+      layout.instanceSize = alignUp(off, 8);
+    }
     return layout;
   }
   // instance fields: superclass fields first
@@ -1796,6 +1979,104 @@ export function classifyExternalCall(owner: string, name: string, desc: string, 
     case "java/io/StringWriter#flush()V": return { type: "noop" };
     case "java/io/StringWriter#close()V": return { type: "noop" };
     case "java/io/StringWriter#getBuffer()Ljava/lang/StringBuilder;": return host("swriterGetBuffer");
+    // --- java.io.File family (in-memory VFS) ---
+    case "java/io/File#getPath()Ljava/lang/String;": return host("fileGetPath");
+    case "java/io/File#getName()Ljava/lang/String;": return host("fileGetName");
+    case "java/io/File#getParent()Ljava/lang/String;": return host("fileGetParent");
+    case "java/io/File#getParentFile()Ljava/io/File;": return host("fileGetParentFile");
+    case "java/io/File#getAbsolutePath()Ljava/lang/String;": return host("fileGetAbsPath");
+    case "java/io/File#getCanonicalPath()Ljava/lang/String;": return host("fileGetAbsPath");
+    case "java/io/File#exists()Z": return host("fileExists");
+    case "java/io/File#isFile()Z": return host("fileIsFile");
+    case "java/io/File#isDirectory()Z": return host("fileIsDirectory");
+    case "java/io/File#canRead()Z": return host("fileCanRead");
+    case "java/io/File#canWrite()Z": return host("fileCanWrite");
+    case "java/io/File#canExecute()Z": return host("fileCanExecute");
+    case "java/io/File#length()J": return host("fileLength");
+    case "java/io/File#lastModified()J": return host("fileLastModified");
+    case "java/io/File#delete()Z": return host("fileDelete");
+    case "java/io/File#mkdir()Z": return host("fileMkdir");
+    case "java/io/File#mkdirs()Z": return host("fileMkdirs");
+    case "java/io/File#createNewFile()Z": return host("fileCreateNewFile");
+    case "java/io/File#renameTo(Ljava/io/File;)Z": return host("fileRenameTo");
+    case "java/io/File#list()[Ljava/lang/String;": return host("fileListStr");
+    case "java/io/File#toString()Ljava/lang/String;": return host("fileToString");
+    case "java/io/File#equals(Ljava/lang/Object;)Z": return host("fileEquals");
+    case "java/io/File#hashCode()I": return host("fileHashCode");
+    case "java/io/File#compareTo(Ljava/io/File;)I": return host("fileCompareTo");
+    case "java/io/File#compareTo(Ljava/lang/Object;)I": return host("fileCompareTo");
+    case "java/io/FileInputStream#read()I": return host("fisRead");
+    case "java/io/FileInputStream#read([B)I": return host("fisReadAll");
+    case "java/io/FileInputStream#read([BII)I": return host("fisReadBytes");
+    case "java/io/FileInputStream#available()I": return host("fisAvailable");
+    case "java/io/FileInputStream#close()V": return host("fisClose");
+    case "java/io/FileInputStream#skip(J)J": return host("fisSkip");
+    case "java/io/InputStream#read()I": return host("fisRead");
+    case "java/io/InputStream#read([B)I": return host("fisReadAll");
+    case "java/io/InputStream#read([BII)I": return host("fisReadBytes");
+    case "java/io/InputStream#available()I": return host("fisAvailable");
+    case "java/io/InputStream#close()V": return host("fisClose");
+    case "java/io/InputStream#skip(J)J": return host("fisSkip");
+    case "java/io/FileOutputStream#write(I)V": return host("fosWriteInt");
+    case "java/io/FileOutputStream#write([B)V": return host("fosWriteAll");
+    case "java/io/FileOutputStream#write([BII)V": return host("fosWriteBytes");
+    case "java/io/FileOutputStream#flush()V": return host("fosFlush");
+    case "java/io/FileOutputStream#close()V": return host("fosClose");
+    case "java/io/OutputStream#write(I)V": return host("fosWriteInt");
+    case "java/io/OutputStream#write([B)V": return host("fosWriteAll");
+    case "java/io/OutputStream#write([BII)V": return host("fosWriteBytes");
+    case "java/io/OutputStream#flush()V": return host("fosFlush");
+    case "java/io/OutputStream#close()V": return host("fosClose");
+    case "java/io/RandomAccessFile#read()I": return host("rafRead");
+    case "java/io/RandomAccessFile#read([B)I": return host("rafReadAll");
+    case "java/io/RandomAccessFile#read([BII)I": return host("rafReadBytes");
+    case "java/io/RandomAccessFile#write(I)V": return host("rafWriteInt");
+    case "java/io/RandomAccessFile#write([B)V": return host("rafWriteAll");
+    case "java/io/RandomAccessFile#write([BII)V": return host("rafWriteBytes");
+    case "java/io/RandomAccessFile#seek(J)V": return host("rafSeek");
+    case "java/io/RandomAccessFile#getFilePointer()J": return host("rafPos");
+    case "java/io/RandomAccessFile#length()J": return host("rafLength");
+    case "java/io/RandomAccessFile#setLength(J)V": return host("rafSetLength");
+    case "java/io/RandomAccessFile#close()V": return host("rafClose");
+    // --- java.net.URL value semantics (connections stay refused) ---
+    case "java/net/URL#getProtocol()Ljava/lang/String;": return host("urlGetProtocol");
+    case "java/net/URL#getHost()Ljava/lang/String;": return host("urlGetHost");
+    case "java/net/URL#getPort()I": return host("urlGetPort");
+    case "java/net/URL#getDefaultPort()I": return host("urlGetDefaultPort");
+    case "java/net/URL#getPath()Ljava/lang/String;": return host("urlGetPath");
+    case "java/net/URL#getFile()Ljava/lang/String;": return host("urlGetFile");
+    case "java/net/URL#getQuery()Ljava/lang/String;": return host("urlGetQuery");
+    case "java/net/URL#getRef()Ljava/lang/String;": return host("urlGetRef");
+    case "java/net/URL#getAuthority()Ljava/lang/String;": return host("urlGetAuthority");
+    case "java/net/URL#getUserInfo()Ljava/lang/String;": return host("urlGetUserInfo");
+    case "java/net/URL#toString()Ljava/lang/String;": return host("urlToString");
+    case "java/net/URL#toExternalForm()Ljava/lang/String;": return host("urlToString");
+    case "java/net/URL#equals(Ljava/lang/Object;)Z": return host("urlEquals");
+    case "java/net/URL#hashCode()I": return host("urlHashCode");
+    case "java/net/URL#sameFile(Ljava/net/URL;)Z": return host("urlSameFile");
+    // --- java.awt value classes ---
+    case "java/awt/Point#move(II)V": return host("pointMove");
+    case "java/awt/Point#translate(II)V": return host("pointTranslate");
+    case "java/awt/Point#getLocation()Ljava/awt/Point;": return host("pointGetLocation");
+    case "java/awt/Point#setLocation(II)V": return host("pointSetLocationXY");
+    case "java/awt/Point#setLocation(Ljava/awt/Point;)V": return host("pointSetLocationPoint");
+    case "java/awt/Point#setLocation(DD)V": return host("pointSetLocationDD");
+    case "java/awt/Point#equals(Ljava/lang/Object;)Z": return host("pointEquals");
+    case "java/awt/Point#hashCode()I": return host("pointHashCode");
+    case "java/awt/Point#toString()Ljava/lang/String;": return host("pointToString");
+    case "java/awt/Point2D#getX()D": return host("pointGetX");
+    case "java/awt/Point2D#getY()D": return host("pointGetY");
+    case "java/awt/Point2D#setLocation(DD)V": return host("pointSetLocationDD");
+    case "java/awt/Dimension#setSize(II)V": return host("dimSetSizeWH");
+    case "java/awt/Dimension#setSize(Ljava/awt/Dimension;)V": return host("dimSetSizeDim");
+    case "java/awt/Dimension#setSize(DD)V": return host("dimSetSizeDD");
+    case "java/awt/Dimension#getSize()Ljava/awt/Dimension;": return host("dimGetSize");
+    case "java/awt/Dimension#equals(Ljava/lang/Object;)Z": return host("dimEquals");
+    case "java/awt/Dimension#hashCode()I": return host("dimHashCode");
+    case "java/awt/Dimension#toString()Ljava/lang/String;": return host("dimToString");
+    case "java/awt/Dimension2D#getWidth()D": return host("dimGetWidth");
+    case "java/awt/Dimension2D#getHeight()D": return host("dimGetHeight");
+    case "java/awt/Dimension2D#setSize(DD)V": return host("dimSetSizeDD");
     case "java/io/BufferedReader#readLine()Ljava/lang/String;": return host("breaderReadLine");
     case "java/io/BufferedReader#read()I": return host("breaderReadChar");
     case "java/io/BufferedReader#close()V": return { type: "noop" };
@@ -1862,7 +2143,7 @@ export interface CoverageResult {
 }
 
 const UNSUPPORTED_OPS = new Set([
-  "monitorenter", "monitorexit", "jsr", "jsr_w", "ret", "multianewarray",
+  "jsr", "jsr_w", "ret", "multianewarray",
 ]);
 
 export function assessTranslation(
@@ -1989,6 +2270,11 @@ export function assessTranslation(
             } else {
               addReason(where, `Field of unsupported JDK class ${ref.owner.replace(/\//g, ".")}.${ref.name}`);
             }
+            break;
+          }
+          if (!isStatic && PSEUDO_FIELDS[ref.owner]) {
+            const holder = findField(ctx, ref.owner, ref.name, ref.descriptor, false);
+            if (!holder) addReason(where, `Field ${ref.owner}.${ref.name}:${ref.descriptor} is not part of the hosted value-class subset`);
             break;
           }
           if (ctx.classes.has(ref.owner) && isStatic) {
@@ -2206,6 +2492,26 @@ export function classifyCtor(owner: string, desc: string): CallPlan {
     case "java/io/PrintWriter#<init>(Ljava/io/Writer;)V": return { type: "host", importName: "pwriterInitWriter" };
     case "java/math/BigInteger#<init>(Ljava/lang/String;)V": return { type: "host", importName: "bigintInitStr" };
     case "java/math/BigInteger#<init>(J)V": return { type: "host", importName: "bigintInitLong" };
+    case "java/io/File#<init>(Ljava/lang/String;)V": return { type: "host", importName: "fileInitPath" };
+    case "java/io/File#<init>(Ljava/lang/String;Ljava/lang/String;)V": return { type: "host", importName: "fileInitParentChild" };
+    case "java/io/File#<init>(Ljava/io/File;Ljava/lang/String;)V": return { type: "host", importName: "fileInitParentFileChild" };
+    case "java/io/FileInputStream#<init>(Ljava/lang/String;)V": return { type: "host", importName: "fisInitPath" };
+    case "java/io/FileInputStream#<init>(Ljava/io/File;)V": return { type: "host", importName: "fisInitFile" };
+    case "java/io/FileOutputStream#<init>(Ljava/lang/String;)V": return { type: "host", importName: "fosInitPath" };
+    case "java/io/FileOutputStream#<init>(Ljava/lang/String;Z)V": return { type: "host", importName: "fosInitPathAppend" };
+    case "java/io/FileOutputStream#<init>(Ljava/io/File;)V": return { type: "host", importName: "fosInitFile" };
+    case "java/io/FileOutputStream#<init>(Ljava/io/File;Z)V": return { type: "host", importName: "fosInitFileAppend" };
+    case "java/io/RandomAccessFile#<init>(Ljava/lang/String;Ljava/lang/String;)V": return { type: "host", importName: "rafInitPath" };
+    case "java/io/RandomAccessFile#<init>(Ljava/io/File;Ljava/lang/String;)V": return { type: "host", importName: "rafInitFile" };
+    case "java/net/URL#<init>(Ljava/lang/String;)V": return { type: "host", importName: "urlInitSpec" };
+    case "java/net/URL#<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V": return { type: "host", importName: "urlInit3" };
+    case "java/net/URL#<init>(Ljava/net/URL;Ljava/lang/String;)V": return { type: "host", importName: "urlInitCtx" };
+    case "java/awt/Point#<init>()V": return { type: "host", importName: "pointInit" };
+    case "java/awt/Point#<init>(II)V": return { type: "host", importName: "pointInitXY" };
+    case "java/awt/Point#<init>(Ljava/awt/Point;)V": return { type: "host", importName: "pointInitPoint" };
+    case "java/awt/Dimension#<init>()V": return { type: "host", importName: "dimInit" };
+    case "java/awt/Dimension#<init>(II)V": return { type: "host", importName: "dimInitWH" };
+    case "java/awt/Dimension#<init>(Ljava/awt/Dimension;)V": return { type: "host", importName: "dimInitDim" };
     default:
       if (isJdkClass(owner)) return { type: "unsupported", reason: `Constructor ${owner.replace(/\//g, ".")}${desc} is not supported` };
       return { type: "unsupported", reason: `Constructor of missing external class ${owner.replace(/\//g, "." )}${desc}` };

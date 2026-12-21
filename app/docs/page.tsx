@@ -98,9 +98,10 @@ export default function DocsPage() {
       <p>Explicitly <strong>not</strong> supported in translation (each is a reported blocker, never a silent stub):</p>
       <ul>
         <li>exception flows outside the subset: host-side failures reported as JS errors, no stack-trace frames,
-          and <code>finally</code> only as far as javac&apos;s duplicated-handler patterns (monitors remain unsupported);</li>
+          and <code>finally</code> only as far as javac&apos;s duplicated-handler patterns;
+          <code>synchronized</code> blocks compile (monitorenter/monitorexit are no-ops in the single-threaded runtime);</li>
         <li>native methods and JNI libraries;</li>
-        <li>monitorenter/monitorexit, jsr/ret, multianewarray;</li>
+        <li>jsr/ret (pre-1.5 <code>finally</code> subroutines), multianewarray;</li>
         <li><code>invokedynamic</code> other than string concatenation;</li>
         <li>JDK APIs outside the whitelist (GUI, sockets, NIO, reflection, threads, …) — detected during analysis;</li>
         <li>hash-bucket iteration order: <code>HashMap</code>/<code>HashSet</code> iterate in insertion order here, not JDK bucket order.</li>

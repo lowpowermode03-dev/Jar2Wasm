@@ -958,7 +958,7 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
           if (!addrInfo) throw new Error(`Static field not found ${ref.owner}.${ref.name}`);
           const t = parseFieldDescriptor(ref.descriptor);
           if (nm === "getstatic") {
-            em.slotAddr(h());
+            em.slotAddr(S0 + h());
             em.i32c(addrInfo.addr);
             if (t.kind === "long") b(OP.i64_load, 3, 0);
             else if (t.kind === "float") b(OP.f32_load, 2, 0, OP.f64_promote_f32, OP.i64_reinterpret_f64);
@@ -1183,7 +1183,14 @@ export function emitFunction(args: BuildArgs, entry: MethodEntry): number[] {
           raiseBuiltin("java/lang/NullPointerException", 0); // $pad=0 at body level
           break;
         }
-        case "monitorenter": case "monitorexit": case "jsr": case "jsr_w": case "ret":
+        case "monitorenter": case "monitorexit": {
+          // Single-threaded execution: monitors never contend, so the
+          // lock object is simply popped. (Reentrancy bookkeeping would
+          // be unobservable without a second thread.)
+          S.h -= 1;
+          break;
+        }
+        case "jsr": case "jsr_w": case "ret":
           throw new Error(`Instruction ${nm} unexpectedly reached emitter (coverage should have blocked)`);
         default:
           throw new Error(`Unhandled instruction ${nm} in ${entry.key}`);

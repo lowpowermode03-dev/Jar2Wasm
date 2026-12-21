@@ -29,6 +29,7 @@ export const SAMPLE_GROUPS: SampleGroup[] = [
       { name: "classlib.jar", title: "TeaVM-style classlib", desc: "Collections, boxing, BigInteger, Random, math, IO streams.", expect: "B" },
       { name: "collections.jar", title: "Full collections tour", desc: "ArrayList/HashMap/TreeSet/Strings/IO/Random/BigInteger parity demo.", expect: "B" },
       { name: "nested.jar", title: "Nested archives", desc: "JAR-in-JAR-in-JAR; outer layer runs, inner layers inspected.", expect: "B" },
+      { name: "java15.jar", title: "Java 5 bytecode (major 49)", desc: "File/RandomAccessFile VFS, URL parsing, Point/Dimension values, synchronized blocks.", expect: "B" },
     ],
   },
   {

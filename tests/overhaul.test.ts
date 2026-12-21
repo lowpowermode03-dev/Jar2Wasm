@@ -72,7 +72,10 @@ describe("API compatibility database", () => {
     expect(classifyApi("java/time/Instant")?.teavm).toBe("hosted");
     expect(classifyApi("java/lang/String")?.native).toBe("hosted");
     expect(classifyApi("java/io/ByteArrayOutputStream")?.native).toBe("hosted");
-    expect(classifyApi("java/io/File")?.native).toBe("unsupported");
+    expect(classifyApi("java/io/File")?.native).toBe("hosted");
+    expect(classifyApi("java/net/URL")?.native).toBe("hosted");
+    expect(classifyApi("java/awt/Point")?.native).toBe("hosted");
+    expect(classifyApi("java/net/Socket")?.native).toBe("unsupported");
     expect(classifyApi("java/util/regex/Pattern")?.native).toBe("unsupported");
     expect(classifyApi("org/example/Widget")).toBeNull();
   });
@@ -82,10 +85,10 @@ describe("API compatibility database", () => {
       "java/util/ArrayList", "java/lang/String", "java/time/Instant", "java/io/File", "com/acme/Thing",
     ]);
     expect(s.total).toBe(5);
-    expect(s.hosted).toBe(2);
-    expect(s.unsupported).toBe(2);
+    expect(s.hosted).toBe(3);
+    expect(s.unsupported).toBe(1);
     expect(s.unknown).toBe(1);
-    expect(s.unsupportedAreas.length).toBe(2);
+    expect(s.unsupportedAreas.length).toBe(1);
   });
 
   it("apis.jar triggers date-time, regex and serialization findings", async () => {

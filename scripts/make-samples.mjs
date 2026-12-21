@@ -1202,3 +1202,121 @@ public class Main {
   const cls = buildClass({ cp, name: "ApiDemo", methods: [main, defaultCtor(cp, "ApiDemo")] });
   write("apis.jar", jar({ "ApiDemo.class": cls }, "ApiDemo"));
 }
+
+
+// ---- 17. java15.jar (Java 5 / major 49: File family, URL, Point/Dimension, synchronized) --
+// Locals stay in slots 0..3 (shortcut aload/astore only): the pre-50 type
+// inference verifier rejects some generic-aload/astore patterns in
+// hand-written bytecode, and slots are reused across disjoint lifetimes.
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  const U2a = (n) => [(n >> 8) & 0xff, n & 0xff];
+  const astore = (i) => { a.op(0x4b + i); }; // astore_0=0x4b .. astore_3=0x4e
+  const aload = (i) => { a.op(0x2a + i); };  // aload_0=0x2a .. aload_3=0x2d
+  const invokeS = (own, n, d) => o.invokeSpecial(own, n, d);
+  const invokeV = (own, n, d) => o.invokeVirtual(own, n, d);
+  const printStr = (s) => { o.getstaticOut(); o.ldcString(s); o.printlnString(); };
+  const CLS = "Java15Demo";
+  // slot map: 1=dir/fos/fis/raf/url/m(temp), 2=f/point/dim, 3=buf, then m in 3
+  // --- main ---
+  // File dir = new File("data"); println(dir.mkdirs());
+  o.newObj("java/io/File"); a.op(0x59); o.ldcString("data"); invokeS("java/io/File", "<init>", "(Ljava/lang/String;)V"); astore(1);
+  o.getstaticOut(); aload(1); invokeV("java/io/File", "mkdirs", "()Z");
+  o.invokeVirtual("java/io/PrintStream", "println", "(Z)V");
+  // File f = new File(dir, "note.txt"); println(f.getName()); println(f.getParent());
+  o.newObj("java/io/File"); a.op(0x59); aload(1); o.ldcString("note.txt"); invokeS("java/io/File", "<init>", "(Ljava/io/File;Ljava/lang/String;)V"); astore(2);
+  o.getstaticOut(); aload(2); invokeV("java/io/File", "getName", "()Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); aload(2); invokeV("java/io/File", "getParent", "()Ljava/lang/String;"); o.printlnString();
+  // FileOutputStream fos = new FileOutputStream(f) [slot3]; write; close; println exists/length
+  o.newObj("java/io/FileOutputStream"); a.op(0x59); aload(2); invokeS("java/io/FileOutputStream", "<init>", "(Ljava/io/File;)V"); astore(3);
+  aload(3); o.ldcString("hello java15"); invokeV("java/lang/String", "getBytes", "()[B");
+  invokeV("java/io/FileOutputStream", "write", "([B)V");
+  aload(3); invokeV("java/io/FileOutputStream", "close", "()V");
+  o.getstaticOut(); aload(2); invokeV("java/io/File", "exists", "()Z"); o.invokeVirtual("java/io/PrintStream", "println", "(Z)V");
+  o.getstaticOut(); aload(2); invokeV("java/io/File", "length", "()J"); o.printlnLong();
+  // FileInputStream fis = new FileInputStream(f) [slot2, f dead after]; byte[] buf slot3
+  o.newObj("java/io/FileInputStream"); a.op(0x59); aload(2); invokeS("java/io/FileInputStream", "<init>", "(Ljava/io/File;)V"); astore(2);
+  a.op(0x10, 12); a.op(0xbc, 8); astore(3); // bipush 12; newarray byte; buf
+  o.getstaticOut(); aload(2); aload(3); a.op(0x03); a.op(0x10, 12);
+  invokeV("java/io/FileInputStream", "read", "([BII)I"); o.printlnInt();
+  o.getstaticOut(); o.newObj("java/lang/String"); a.op(0x59); aload(3);
+  invokeS("java/lang/String", "<init>", "([B)V"); o.printlnString();
+  aload(2); invokeV("java/io/FileInputStream", "close", "()V");
+  // --- RandomAccessFile [slot1] ---
+  o.newObj("java/io/RandomAccessFile"); a.op(0x59); o.ldcString("data/num.txt"); o.ldcString("rw");
+  invokeS("java/io/RandomAccessFile", "<init>", "(Ljava/lang/String;Ljava/lang/String;)V"); astore(1);
+  aload(1); o.ldcString("ABC"); invokeV("java/lang/String", "getBytes", "()[B");
+  invokeV("java/io/RandomAccessFile", "write", "([B)V");
+  aload(1); a.op(0x0a); // lconst_1
+  invokeV("java/io/RandomAccessFile", "seek", "(J)V");
+  o.getstaticOut(); aload(1); invokeV("java/io/RandomAccessFile", "read", "()I"); o.printlnInt();
+  o.getstaticOut(); aload(1); invokeV("java/io/RandomAccessFile", "length", "()J"); o.printlnLong();
+  o.getstaticOut(); aload(1); invokeV("java/io/RandomAccessFile", "getFilePointer", "()J"); o.printlnLong();
+  aload(1); invokeV("java/io/RandomAccessFile", "close", "()V");
+  printStr("raf-done");
+  // --- URL [slot1] ---
+  o.newObj("java/net/URL"); a.op(0x59); o.ldcString("https://User@Example.COM:443/a/../b?x=1#frag");
+  invokeS("java/net/URL", "<init>", "(Ljava/lang/String;)V"); astore(1);
+  const urlPrint = (meth, desc, isInt) => {
+    o.getstaticOut(); aload(1); invokeV("java/net/URL", meth, desc);
+    if (isInt) o.printlnInt(); else o.printlnString();
+  };
+  urlPrint("getProtocol", "()Ljava/lang/String;");
+  urlPrint("getHost", "()Ljava/lang/String;");
+  urlPrint("getPort", "()I", true);
+  urlPrint("getPath", "()Ljava/lang/String;");
+  urlPrint("getQuery", "()Ljava/lang/String;");
+  urlPrint("getRef", "()Ljava/lang/String;");
+  urlPrint("getAuthority", "()Ljava/lang/String;");
+  urlPrint("getUserInfo", "()Ljava/lang/String;");
+  urlPrint("toString", "()Ljava/lang/String;");
+  o.getstaticOut(); aload(1);
+  o.newObj("java/net/URL"); a.op(0x59); o.ldcString("https://User@Example.COM:443/b?x=1#other");
+  invokeS("java/net/URL", "<init>", "(Ljava/lang/String;)V");
+  invokeV("java/net/URL", "equals", "(Ljava/lang/Object;)Z");
+  o.invokeVirtual("java/io/PrintStream", "println", "(Z)V");
+  // --- Point [slot2] ---
+  o.newObj("java/awt/Point"); a.op(0x59); a.op(0x06); a.op(0x07); // iconst_3 iconst_4
+  invokeS("java/awt/Point", "<init>", "(II)V"); astore(2);
+  aload(2); a.op(0x04); a.op(0x02); // iconst_1 iconst_m1
+  invokeV("java/awt/Point", "translate", "(II)V");
+  o.getstaticOut(); aload(2); invokeV("java/awt/Point", "toString", "()Ljava/lang/String;"); o.printlnString();
+  o.getstaticOut(); aload(2); o.getfield("java/awt/Point", "x", "I"); o.printlnInt();
+  o.getstaticOut(); aload(2); o.getfield("java/awt/Point", "y", "I"); o.printlnInt();
+  // --- Dimension [slot2] ---
+  o.newObj("java/awt/Dimension"); a.op(0x59); a.op(0x10, 10); a.op(0x10, 20); // bipush
+  invokeS("java/awt/Dimension", "<init>", "(II)V"); astore(2);
+  o.getstaticOut(); aload(2); o.getfield("java/awt/Dimension", "width", "I"); o.printlnInt();
+  o.getstaticOut(); aload(2); o.getfield("java/awt/Dimension", "height", "I"); o.printlnInt();
+  o.getstaticOut(); aload(2); invokeV("java/awt/Dimension", "getSize", "()Ljava/awt/Dimension;");
+  invokeV("java/awt/Dimension", "toString", "()Ljava/lang/String;"); o.printlnString();
+  // --- synchronized counter [m in slot3] ---
+  o.newObj(CLS); a.op(0x59); invokeS(CLS, "<init>", "()V"); astore(3);
+  aload(3); invokeV(CLS, "syncDemo", "()V");
+  aload(3); invokeV(CLS, "syncDemo", "()V");
+  o.getstaticOut(); a.op(0xb2, ...U2a(cp.fieldref(CLS, "counter", "I"))); o.printlnInt();
+  printStr("done");
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0009, code: a.build(), maxStack: 8, maxLocals: 4 };
+
+  // syncDemo(): synchronized (this) { counter++; }
+  const b = new Asm(cp);
+  b.op(0x2a);            // aload_0
+  b.op(0xc2);            // monitorenter
+  b.op(0xb2, ...U2a(cp.fieldref(CLS, "counter", "I"))); // getstatic counter
+  b.op(0x04);            // iconst_1
+  b.op(0x60);            // iadd
+  b.op(0xb3, ...U2a(cp.fieldref(CLS, "counter", "I"))); // putstatic counter
+  b.op(0x2a);            // aload_0
+  b.op(0xc3);            // monitorexit
+  b.op(0xb1);            // return
+  const syncDemo = { name: "syncDemo", descriptor: "()V", access: 0x0001, code: b.build(), maxStack: 2, maxLocals: 1 };
+
+  const cls = buildClass({
+    cp, name: CLS, major: 49,
+    fields: [{ name: "counter", descriptor: "I", access: 0x0009 }],
+    methods: [main, syncDemo, defaultCtor(cp, CLS)],
+  });
+  write("java15.jar", jar({ "Java15Demo.class": cls }, "Java15Demo"));
+}

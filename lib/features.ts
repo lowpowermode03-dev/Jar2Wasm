@@ -58,7 +58,7 @@ export const FEATURES: FeatureEntry[] = [
   S("cls-members", "Class inspection", "Member expansion", "Per-class fields, interfaces, and methods with access flags and native/abstract markers.", "Inspector · Classes"),
   S("cls-disasm", "Class inspection", "Method disassembly", "Per-method instruction listing (offset, opcode, operands) from the decoded bytecode.", "Inspector · Classes"),
   S("cls-strings", "Class inspection", "String-constant extraction", "Distinct string literals carried by the constant pools, plus per-class constants.", "Inspector · Classes"),
-  S("cls-inventory", "Class inspection", "Instruction inventory", "Opcode histogram plus refused-family callouts (monitors, jsr/ret, multianewarray).", "Inspector · Classes"),
+  S("cls-inventory", "Class inspection", "Instruction inventory", "Opcode histogram plus refused-family callouts (jsr/ret, multianewarray).", "Inspector · Classes"),
   S("cls-search", "Class inspection", "Class search & sort", "Filter classes by name; sort by name, method count, or instruction count.", "Inspector · Classes"),
   S("cls-unreachable", "Class inspection", "Unreachable-class detection", "Internal classes not reachable from entry points through reference edges.", "Inspector · Classes"),
   S("cls-errors", "Class inspection", "Class parse errors", "Malformed class files named instead of silently skipped.", "Analysis report"),
@@ -107,6 +107,9 @@ export const FEATURES: FeatureEntry[] = [
   S("run-html", "Runtime & preview", "Sandboxed HTML preview", "Strategy-C apps run in a sandboxed iframe with adjustable size.", "Preview"),
   S("run-fullscreen", "Runtime & preview", "Fullscreen preview", "Preview panel can go fullscreen for inspection.", "Preview"),
   S("run-limits-doc", "Runtime & preview", "Documented runtime limits", "No-stdin, no-network, in-memory files: limits stated in docs, not discovered by failure.", "Docs · Browser runtime"),
+  S("run-file-vfs", "Runtime & preview", "java.io.File virtual filesystem", "File, FileInputStream/FileOutputStream and RandomAccessFile run against an in-memory VFS (mkdirs, exists, length, seek/read/write); nothing touches the host disk.", "Runtime · java15.jar sample"),
+  S("run-url-values", "Runtime & preview", "java.net.URL value semantics", "URL parsing (protocol/host/port/path/query/ref/userInfo), relative resolution, equals/hashCode/sameFile; openStream/openConnection stay refused.", "Runtime · java15.jar sample"),
+  S("corr-java5", "Conversion", "Java 5 bytecode acceptance", "Major-49 classes translate including synchronized blocks (monitors as no-ops), AWT Point/Dimension value classes and their fields.", "Translator · java15.jar sample"),
 
   // ---- Developer workspace ----
   S("ws-queue", "Workspace", "Multi-file queue", "Several packages queued, analyzed, and converted independently.", "Converter"),
@@ -158,7 +161,7 @@ export const FEATURES: FeatureEntry[] = [
   P("plan-jvm-wasm", "Backends & conversion", "Bundled JVM-in-WebAssembly", "Full-JDK execution for apps that need it; currently routed to strategy D with a plan."),
   P("plan-dep-resolve", "Package analysis", "Maven/Gradle dependency resolution", "Downloading artifacts needs a repository client + JVM toolchain; coordinates are reported today."),
   P("plan-javac", "Backends & conversion", "Compile .java sources in-browser", "Source projects are detected and planned today; compilation needs a javac that runs in-tab."),
-  P("plan-threads", "Compatibility", "Threads & monitors", "Single-threaded execution only; monitor bytecode is refused with reasons."),
+  P("plan-threads", "Compatibility", "Threads", "Single-threaded execution only: synchronized blocks run as no-ops, but real threads (Thread.start, executors) remain refused."),
   P("plan-reflection", "Compatibility", "Reflection", "Dynamic member access is outside both backends' subsets."),
   P("plan-network", "Compatibility", "Networking APIs", "Sockets/HTTP stacks are blockers today; the generated page's own fetch is unaffected."),
   P("plan-gui", "Compatibility", "AWT/Swing GUI apps", "Desktop GUI surface is classified unsupported; no honest browser equivalent is faked."),
