@@ -33,6 +33,7 @@ export const SAMPLE_GROUPS: SampleGroup[] = [
       { name: "netdemo.jar", title: "Networking values", desc: "URL components, InetAddress/InetSocketAddress, URLConnection configuration state (no live I/O).", expect: "B" },
       { name: "httpdemo.jar", title: "Live HTTP bridge", desc: "URL.openConnection over synchronous XHR: POST-less GET, headers, error stream on HTTP >= 400. Needs a reachable HTTP server at runtime.", expect: "B" },
       { name: "sockdemo.jar", title: "Raw TCP via socket gateway", desc: "java.net.Socket through gateway/socket-gateway.mjs (Config → Networking). Without a gateway it fails loudly with a catchable SocketException.", expect: "B" },
+      { name: "entryfallback.jar", title: "Entry-point fallback", desc: "Only a package-private static main(String[]): still detected as the entry point (public mains preferred).", expect: "B" },
     ],
   },
   {

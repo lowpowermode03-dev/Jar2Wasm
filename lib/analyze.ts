@@ -162,17 +162,29 @@ const API_PATTERNS: ApiPattern[] = [
     recommendation: "java.io.File/FileInputStream/FileOutputStream/RandomAccessFile run against an in-memory virtual file system (no host disk access). java.nio.file APIs other than Paths/Path value handling are still unavailable.",
   },
   {
-    category: "Networking (sockets)",
-    severity: "blocker",
-    testClass: (n) => ["java/net/Socket", "java/net/ServerSocket", "java/net/DatagramSocket", "java/net/MulticastSocket", "java/net/HttpURLConnection"].includes(n),
+    category: "Networking (HTTP bridge)",
+    severity: "warning",
+    testClass: (n) => n === "java/net/HttpURLConnection",
     testMethod: (o, n) => (o === "java/net/URL" && ["openConnection", "openStream"].includes(n)) || (o === "java/net/URLConnection" && ["openStream", "connect", "getInputStream", "getOutputStream", "getContent"].includes(n)),
-    recommendation: "Raw sockets and URL.openStream/openConnection network I/O are unavailable in browsers (use HTTP/fetch or WebSockets). java.net.URL parsing/equality value semantics are implemented.",
+    recommendation: "Supported: URL.openStream and URLConnection/HttpURLConnection run over synchronous XHR in the browser runtime (the hosting page's CORS policy applies; HTTP >= 400 surfaces as a catchable FileNotFoundException). java.net.URL parsing/equality value semantics are implemented.",
+  },
+  {
+    category: "Networking (sockets)",
+    severity: "warning",
+    testClass: (n) => n === "java/net/Socket",
+    recommendation: "Supported via the socket gateway (Config \u2192 Networking; local gateway/socket-gateway.mjs or the free gateway/vercel + gateway/supabase deployments send the token in Config \u2192 Socket gateway token). Browsers have no blocking TCP and async WebSocket callbacks cannot fire while run() blocks, so the gateway holds the real TCP connection and the page polls it synchronously. Loopback targets (127.0.0.1) need the local gateway; without a configured gateway, connect fails with a catchable SocketException.",
+  },
+  {
+    category: "Networking (server/UDP sockets)",
+    severity: "blocker",
+    testClass: (n) => ["java/net/ServerSocket", "java/net/DatagramSocket", "java/net/MulticastSocket"].includes(n),
+    recommendation: "Server sockets and UDP are not bridged (the gateway is client-TCP only, and browsers cannot listen on ports). Host the listener outside the browser and connect to it with java.net.Socket, or expose an HTTP API.",
   },
   {
     category: "GUI (AWT/Swing/JavaFX)",
     severity: "blocker",
     testClass: (n) => (n.startsWith("java/awt/") && !["java/awt/Point", "java/awt/Dimension", "java/awt/AWTException"].includes(n)) || n.startsWith("javax/swing/") || n.startsWith("javafx/") || n.startsWith("org/eclipse/swt/"),
-    recommendation: "Desktop GUI toolkits cannot run in a browser tab (windows, Graphics, Canvas, Robot, Swing). AWT value classes (Point, Dimension, AWTException) are implemented. Reimplement the UI in HTML/Canvas or use a headless rendering port.",
+    recommendation: "Desktop GUI toolkits cannot run in a browser tab (windows, Graphics, Canvas, Robot, Swing). AWT value classes (Point, Dimension, AWTException) are implemented. Reimplement the UI in HTML/Canvas or use a headless rendering port — or enable best-effort conversion (Config \u2192 Best-effort) to convert anyway with labeled runtime stubs for GUI calls.",
   },
   {
     category: "Reflection",
@@ -313,13 +325,21 @@ function scanApis(classes: Map<string, ClassFile>): ApiFinding[] {
 }
 
 function findMainByBytecode(classes: Map<string, ClassFile>): string | null {
-  for (const [name, cf] of classes) {
-    for (const m of cf.methods) {
-      if (m.name === "main" && (m.access & ACC_PUBLIC) !== 0 && isStatic(m.access)) {
-        try {
-          const md = parseMethodDescriptor(m.descriptor);
-          if (md.params.length === 1 && md.params[0].kind === "ref" && md.returns.kind === "void") return name;
-        } catch { /* ignore */ }
+  const isMainShape = (m: ClassFile["methods"][number], requirePublic: boolean): boolean => {
+    if (m.name !== "main" || !isStatic(m.access)) return false;
+    if (requirePublic && (m.access & ACC_PUBLIC) === 0) return false;
+    try {
+      const md = parseMethodDescriptor(m.descriptor);
+      return md.params.length === 1 && md.params[0].kind === "ref" && md.returns.kind === "void";
+    } catch { return false; }
+  };
+  // Prefer a launcher-legal public static main; fall back to any static
+  // main(String[])-shaped method (our runtime invokes the entry directly,
+  // so visibility does not matter for conversion).
+  for (const requirePublic of [true, false]) {
+    for (const [name, cf] of classes) {
+      for (const m of cf.methods) {
+        if (isMainShape(m, requirePublic)) return name;
       }
     }
   }
@@ -516,6 +536,7 @@ export async function analyzePackage(
 
   if (classes.size > 0) summary.push(`Found ${classes.size} class file(s) targeting ${bytecodeVersions.map((v) => v.label).join(", ")}`);
   if (mainClass) summary.push(`Entry point: ${mainClass} (from ${mainClassSource})`);
+  else if (classes.size > 0) summary.push("No entry point detected (no manifest Main-Class and no static main(String[]) method found); choose an entry class manually when converting.");
   if (wasmAssets.length) summary.push(`Found ${wasmAssets.length} existing WebAssembly module(s)`);
   if (nativeLibraries.length) summary.push(`${nativeLibraries.length} native librar${nativeLibraries.length === 1 ? "y" : "ies"} detected`);
   if (dependencies.length) summary.push(`${dependencies.length} dependenc${dependencies.length === 1 ? "y" : "ies"} detected`);

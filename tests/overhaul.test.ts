@@ -75,7 +75,7 @@ describe("API compatibility database", () => {
     expect(classifyApi("java/io/File")?.native).toBe("hosted");
     expect(classifyApi("java/net/URL")?.native).toBe("hosted");
     expect(classifyApi("java/awt/Point")?.native).toBe("hosted");
-    expect(classifyApi("java/net/Socket")?.native).toBe("unsupported");
+    expect(classifyApi("java/net/Socket")?.native).toBe("hosted");
     expect(classifyApi("java/util/regex/Pattern")?.native).toBe("unsupported");
     expect(classifyApi("org/example/Widget")).toBeNull();
   });

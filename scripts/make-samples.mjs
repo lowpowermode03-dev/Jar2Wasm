@@ -1535,3 +1535,17 @@ public class Main {
   const cls = buildClass({ cp, name: "BestEffortDemo", major: 49, methods: [main, defaultCtor(cp, "BestEffortDemo")] });
   write("besteffort.jar", jar({ "BestEffortDemo.class": cls }, "BestEffortDemo"));
 }
+
+// ---- 22. entryfallback.jar (entry point without public modifier; major 49) ----
+// The only main() here is package-private static. The JVM launcher would
+// refuse it, but Jar2Wasm invokes the entry directly, so analysis should
+// still detect it (public mains are preferred when present).
+{
+  const cp = new CP();
+  const a = new Asm(cp); const o = opsFor(cp, a);
+  o.getstaticOut(); o.ldcString("entry-fallback"); o.printlnString();
+  a.op(0xb1);
+  const main = { name: "main", descriptor: "([Ljava/lang/String;)V", access: 0x0008, code: a.build(), maxStack: 2, maxLocals: 1 };
+  const cls = buildClass({ cp, name: "EntryAlpha", major: 49, methods: [main, defaultCtor(cp, "EntryAlpha")] });
+  write("entryfallback.jar", jar({ "EntryAlpha.class": cls }, "EntryAlpha"));
+}
