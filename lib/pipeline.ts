@@ -232,6 +232,7 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
   };
   const bestEffort = opts.bestEffort ?? opts.config?.bestEffort ?? false;
   const socketGateway = (opts.socketGateway ?? opts.config?.socketGateway ?? "").trim().replace(/\/+$/, "");
+  const socketGatewayToken = (opts.config?.socketGatewayToken ?? "").trim();
   const effectiveLimits = opts.config?.limits ?? opts.limits;
   const stageDurationsMs: number[] = STAGE_NAMES.map(() => 0);
   const stage = async <T>(idx: number, fn: () => Promise<T> | T): Promise<T> => {
@@ -420,7 +421,7 @@ export async function runConversion(opts: RunConversionOptions): Promise<Convers
       toolVersions: buildInfo(),
       generatedAt: new Date().toISOString(),
       memoryPages: (opts.initialPages ?? opts.config?.initialPages) ? { initial: opts.initialPages ?? opts.config!.initialPages!, max: opts.maxPages ?? opts.config?.maxPages ?? 1024 } : undefined,
-      runtimeConfig: (socketGateway || bestEffort) ? { socketGateway: socketGateway || undefined, bestEffort } : undefined,
+      runtimeConfig: (socketGateway || socketGatewayToken || bestEffort) ? { socketGateway: socketGateway || undefined, socketGatewayToken: socketGatewayToken || undefined, bestEffort } : undefined,
     });
     emit({ type: "log", message: `Project skeleton generated: ${p.files.size} file(s) (index.html, runtime/, wasm/, src/, config/, diagnostics/).` });
     return p;

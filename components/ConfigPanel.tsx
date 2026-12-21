@@ -116,7 +116,14 @@ export function ConfigPanel({ config, onChange }: Props) {
               <input id="cfg-gw" className="txt" style={{ width: "100%" }} type="url" placeholder="http://localhost:8787"
                 value={config.socketGateway ?? ""}
                 onChange={(e) => onChange({ ...config, socketGateway: e.target.value.trim() === "" ? undefined : e.target.value.trim() }, [])} />
-              <div className="small faint">Base URL of gateway/socket-gateway.mjs, the long-poll bridge for raw java.net.Socket traffic (browsers have no blocking TCP API). HTTP (URL.openStream / URLConnection) never needs this — it runs over synchronous XHR.</div>
+              <div className="small faint">Base URL of gateway/socket-gateway.mjs, the long-poll bridge for raw java.net.Socket traffic (browsers have no blocking TCP API). HTTP (URL.openStream / URLConnection) never needs this — it runs over synchronous XHR. Free hosting: deploy <span className="mono">gateway/vercel/</span> to Vercel (function-only project, few minutes) and paste its <span className="mono">/api/gw</span> URL here.</div>
+            </div>
+            <div>
+              <label className="flabel" htmlFor="cfg-gwtok">Socket gateway token (optional)</label>
+              <input id="cfg-gwtok" className="txt" style={{ width: "100%" }} type="password" autoComplete="off" placeholder="only for token-protected gateways"
+                value={config.socketGatewayToken ?? ""}
+                onChange={(e) => onChange({ ...config, socketGatewayToken: e.target.value === "" ? undefined : e.target.value }, [])} />
+              <div className="small faint">Shared secret sent to the gateway (and only the gateway) as <span className="mono">X-Jar2Wasm-Gateway-Token</span>. Set JAR2WASM_GATEWAY_TOKEN on the gateway deployment to the same value so the free hosted gateway is not an open relay.</div>
             </div>
             <div>
               <label className="flabel" htmlFor="cfg-best" style={{ display: "flex", alignItems: "center", gap: 8 }}>

@@ -449,10 +449,18 @@ export const RUNTIME_JS_SOURCE = String.raw`
       for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return out;
     }
+    function gatewayToken() {
+      try {
+        var t = globalThis.__JAR2WASM_SOCKET_GATEWAY_TOKEN__;
+        return typeof t === "string" ? t : "";
+      } catch (e) { return ""; }
+    }
     function syncJson(method, url, obj, timeoutMs) {
       var hasBody = obj !== undefined;
       var body = hasBody ? new TextEncoder().encode(JSON.stringify(obj)) : null;
       var hdrs = hasBody ? [["Content-Type", "application/json"], ["Accept", "application/json"]] : [["Accept", "application/json"]];
+      var tok = gatewayToken();
+      if (tok) hdrs.push(["X-Jar2Wasm-Gateway-Token", tok]);
       var res = syncXhr(method, url, hdrs, body, timeoutMs);
       if (!res) return null;
       var json = null;
@@ -514,6 +522,10 @@ export const RUNTIME_JS_SOURCE = String.raw`
         return;
       }
       var res = syncJson("POST", gw + "/connect", { host: host, port: s.port }, 15000);
+      if (res && res.status === 401) {
+        raiseExcMsg("java/net/SocketException", "socket gateway rejected the configured token (HTTP 401); check Config -> Networking -> Socket gateway token");
+        return;
+      }
       if (!res || res.status !== 200 || !res.json || typeof res.json.session !== "string") {
         raiseExcMsg("java/net/ConnectException", "gateway could not connect to " + host + ":" + s.port);
         return;
@@ -2587,6 +2599,7 @@ self.onmessage = async function (e) {
   try {
     var hooks = { write: function (t, isErr) { self.postMessage({ type: "output", text: t, isErr: !!isErr }); } };
     if (typeof data.socketGateway === "string" && data.socketGateway) self.__JAR2WASM_SOCKET_GATEWAY__ = data.socketGateway;
+    if (typeof data.socketGatewayToken === "string" && data.socketGatewayToken) self.__JAR2WASM_SOCKET_GATEWAY_TOKEN__ = data.socketGatewayToken;
     var result = await self.Jar2WasmRuntime.instantiate(data.wasm, { hooks: hooks, classNames: data.classNames || [] });
     var exportsObj = result.instance.exports;
     var entry = exportsObj.run || exportsObj.main || exportsObj._start || exportsObj.start;

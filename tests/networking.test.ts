@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import vm from "node:vm";
 import net from "node:net";
+import http from "node:http";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { analyzePackage } from "../lib/analyze";
@@ -138,8 +139,9 @@ function http404Handler(): FakeHandler {
 
 // --- emulated socket gateway (same protocol as gateway/socket-gateway.mjs) --
 function fakeGatewayHandler() {
-  const state = { queue: [] as Uint8Array[], sawConnect: null as null | { host: string; port: number }, sawSend: null as null | Uint8Array };
+  const state = { queue: [] as Uint8Array[], sawConnect: null as null | { host: string; port: number }, sawSend: null as null | Uint8Array, reqHeaders: [] as Array<Array<[string, string]>> };
   const handler: FakeHandler = (req) => {
+    state.reqHeaders.push(req.headers);
     const url = new URL(req.url);
     const json = (obj: unknown): FakeResponse => ({ status: 200, statusText: "OK", headersText: "", body: enc.encode(JSON.stringify(obj)) });
     if (req.method === "POST" && url.pathname === "/connect") {
@@ -371,4 +373,120 @@ describe("besteffort.jar (best-effort conversion with labeled stubs)", () => {
     expect(reportJson.coverage.stubs.length).toBeGreaterThanOrEqual(2);
     expect(reportJson.coverage.stubs.some((x: string) => x.includes("Robot"))).toBe(true);
   });
+});
+
+describe("gateway token (free hosted gateway auth)", () => {
+  it("config normalization trims and validates the token", () => {
+    const ok = normalizeConfig({ socketGateway: "https://gw.example.com/api/gw/", socketGatewayToken: "  s3cret  " });
+    expect(ok.config.socketGateway).toBe("https://gw.example.com/api/gw");
+    expect(ok.config.socketGatewayToken).toBe("s3cret");
+    const bad = normalizeConfig({ socketGatewayToken: "has space" });
+    expect(bad.config.socketGatewayToken).toBeUndefined();
+    expect(bad.errors.some((e) => e.includes("socketGatewayToken"))).toBe(true);
+  });
+
+  it("runtime sends the token header to the gateway only when configured", async () => {
+    const gw = fakeGatewayHandler();
+    installFakes(gw.handler, "http://gateway.test");
+    (globalThis as any).__JAR2WASM_SOCKET_GATEWAY_TOKEN__ = "tok-123";
+    try {
+      const { translated } = await translateFixture("sockdemo.jar");
+      const out = await runWithTsHost(translated);
+      expect(out).toContain("112");
+      const connectReq = FakeXHR.requests.find((r) => r.url.includes("/connect"));
+      expect(connectReq?.headers).toContainEqual(["X-Jar2Wasm-Gateway-Token", "tok-123"]);
+    } finally {
+      delete (globalThis as any).__JAR2WASM_SOCKET_GATEWAY_TOKEN__;
+    }
+  });
+});
+
+describe("vercel serverless gateway (gateway/vercel/api/gateway.mjs)", () => {
+  async function startVercelGateway() {
+    const gw: any = await import("../gateway/vercel/api/gateway.mjs" as string);
+    const server = http.createServer((req, res) => { void gw.default(req, res); });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as net.AddressInfo).port;
+    return { server, base: `http://127.0.0.1:${port}` };
+  }
+
+  it("speaks the same connect/send/recv/close protocol over a real socket", async () => {
+    const echoSockets = new Set<net.Socket>();
+    const echo = net.createServer((sock) => { echoSockets.add(sock); sock.on("close", () => echoSockets.delete(sock)); sock.on("data", (d) => sock.write(d)); });
+    await new Promise<void>((r) => echo.listen(0, "127.0.0.1", r));
+    const echoPort = (echo.address() as net.AddressInfo).port;
+    const { server, base } = await startVercelGateway();
+    try {
+      const health = await (await fetch(base + "/health")).json();
+      expect(health.ok).toBe(true);
+      const root = await (await fetch(base + "/")).json();
+      expect(root.service).toContain("jar2wasm-socket-gateway");
+
+      const conn = await (await fetch(base + "/connect", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ host: "127.0.0.1", port: echoPort }),
+      })).json();
+      expect(typeof conn.session).toBe("string");
+
+      const sentResp = await fetch(base + "/send", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session: conn.session, data: Buffer.from("ping!").toString("base64") }),
+      });
+      await sentResp.text();
+      const recv = await (await fetch(`${base}/recv?session=${conn.session}&timeout=5000`)).json();
+      expect(Buffer.from(recv.data, "base64").toString()).toBe("ping!");
+
+      const closedResp = await fetch(base + "/close", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session: conn.session }),
+      });
+      expect(((await closedResp.json()) as { ok: boolean }).ok).toBe(true);
+      const gone = await fetch(base + "/recv?session=nope&timeout=0");
+      expect(gone.status).toBe(404);
+      await gone.text();
+    } finally {
+      for (const s of echoSockets) s.destroy();
+      server.closeIdleConnections?.();
+      await new Promise<void>((r) => server.close(() => r()));
+      await new Promise<void>((r) => echo.close(() => r()));
+    }
+  }, 15000);
+
+  it("enforces JAR2WASM_GATEWAY_TOKEN when set (401 without, 200 with)", async () => {
+    const echoSockets = new Set<net.Socket>();
+    const echo = net.createServer((sock) => { echoSockets.add(sock); sock.on("close", () => echoSockets.delete(sock)); sock.on("data", (d) => sock.write(d)); });
+    await new Promise<void>((r) => echo.listen(0, "127.0.0.1", r));
+    const echoPort = (echo.address() as net.AddressInfo).port;
+    const { server, base } = await startVercelGateway();
+    process.env.JAR2WASM_GATEWAY_TOKEN = "test-token-xyz";
+    try {
+      const denied = await fetch(base + "/connect", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ host: "127.0.0.1", port: echoPort }),
+      });
+      expect(denied.status).toBe(401);
+      await denied.text();
+
+      const allowed = await fetch(base + "/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Jar2Wasm-Gateway-Token": "test-token-xyz" },
+        body: JSON.stringify({ host: "127.0.0.1", port: echoPort }),
+      });
+      expect(allowed.status).toBe(200);
+      const conn = await allowed.json();
+      expect(typeof conn.session).toBe("string");
+      const closeResp = await fetch(base + "/close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Jar2Wasm-Gateway-Token": "test-token-xyz" },
+        body: JSON.stringify({ session: conn.session }),
+      });
+      await closeResp.text();
+    } finally {
+      delete process.env.JAR2WASM_GATEWAY_TOKEN;
+      for (const s of echoSockets) s.destroy();
+      server.closeIdleConnections?.();
+      await new Promise<void>((r) => server.close(() => r()));
+      await new Promise<void>((r) => echo.close(() => r()));
+    }
+  }, 15000);
 });

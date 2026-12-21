@@ -475,10 +475,19 @@ export function createHost(
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
+  function gatewayToken(): string {
+    try {
+      const t = (globalThis as any).__JAR2WASM_SOCKET_GATEWAY_TOKEN__;
+      return typeof t === "string" ? t : "";
+    } catch { return ""; }
+  }
   function syncJson(method: string, url: string, obj: unknown, timeoutMs: number): { status: number; json: any } | null {
     const hasBody = obj !== undefined;
     const body = hasBody ? new TextEncoder().encode(JSON.stringify(obj)) : null;
-    const res = syncXhr(method, url, hasBody ? [["Content-Type", "application/json"], ["Accept", "application/json"]] : [["Accept", "application/json"]], body, timeoutMs);
+    const hdrs: Array<[string, string]> = hasBody ? [["Content-Type", "application/json"], ["Accept", "application/json"]] : [["Accept", "application/json"]];
+    const tok = gatewayToken();
+    if (tok) hdrs.push(["X-Jar2Wasm-Gateway-Token", tok]);
+    const res = syncXhr(method, url, hdrs, body, timeoutMs);
     if (!res) return null;
     let json: any = null;
     try { json = JSON.parse(new TextDecoder().decode(res.body)); } catch { json = null; }
@@ -553,6 +562,10 @@ export function createHost(
       return;
     }
     const res = syncJson("POST", gw + "/connect", { host, port: s.port }, 15000);
+    if (res && res.status === 401) {
+      raiseExcMsg("java/net/SocketException", "socket gateway rejected the configured token (HTTP 401); check Config -> Networking -> Socket gateway token");
+      return;
+    }
     if (!res || res.status !== 200 || !res.json || typeof res.json.session !== "string") {
       raiseExcMsg("java/net/ConnectException", `gateway could not connect to ${host}:${s.port}`);
       return;

@@ -30,6 +30,13 @@
 //   POST /close    {session}               -> {ok:true}
 //   GET  /health                           -> {ok:true, sessions:n}
 //
+// Optional shared-secret token: set JAR2WASM_GATEWAY_TOKEN=... on the
+// gateway (and the matching "Socket gateway token" in Jar2Wasm's Config).
+// When set, every endpoint except /health requires the header
+// X-Jar2Wasm-Gateway-Token: <token> (or ?token=...). Deployed gateways are
+// internet-facing, so a token is strongly recommended there; the local
+// 127.0.0.1 default works fine without one.
+//
 // This is a local development bridge, not an internet-facing service:
 // CORS is wide open and there is no authentication. Bind it to 127.0.0.1
 // (the default) unless you understand the exposure. Node built-ins only.
@@ -117,8 +124,16 @@ export function createGatewayServer() {
         return;
       }
       if (url.pathname === "/health") {
-        sendJson(res, 200, { ok: true, sessions: sessions.size });
+        sendJson(res, 200, { ok: true, sessions: sessions.size, protected: Boolean(process.env.JAR2WASM_GATEWAY_TOKEN) });
         return;
+      }
+      const requiredToken = process.env.JAR2WASM_GATEWAY_TOKEN ?? "";
+      if (requiredToken !== "") {
+        const presented = String(req.headers["x-jar2wasm-gateway-token"] ?? url.searchParams.get("token") ?? "");
+        if (presented !== requiredToken) {
+          sendJson(res, 401, { error: "unauthorized: missing or wrong gateway token" });
+          return;
+        }
       }
       if (req.method === "POST" && url.pathname === "/connect") {
         const body = await readJsonBody(req);

@@ -20,6 +20,8 @@ interface WorkerPreviewProps {
   /** Base URL of the TCP socket gateway (see Config → Networking). HTTP
    *  does not need it; raw java.net.Socket connections go through it. */
   socketGateway?: string;
+  /** Shared secret for token-protected socket gateways. */
+  socketGatewayToken?: string;
 }
 
 interface HtmlPreviewProps {
@@ -52,12 +54,12 @@ export function PreviewPanel(props: Props) {
         )}
         <button type="button" className="btn btn-sm" onClick={goFullscreen}>Fullscreen</button>
       </div>
-      {props.mode === "worker" ? <WorkerBody wasmBytes={props.wasmBytes} classNames={props.classNames} autoRun={props.autoRun} socketGateway={props.socketGateway} /> : <HtmlBody htmlDoc={props.htmlDoc} />}
+      {props.mode === "worker" ? <WorkerBody wasmBytes={props.wasmBytes} classNames={props.classNames} autoRun={props.autoRun} socketGateway={props.socketGateway} socketGatewayToken={props.socketGatewayToken} /> : <HtmlBody htmlDoc={props.htmlDoc} />}
     </div>
   );
 }
 
-function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway }: { wasmBytes: Uint8Array; classNames?: string[]; autoRun?: boolean; socketGateway?: string }) {
+function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway, socketGatewayToken }: { wasmBytes: Uint8Array; classNames?: string[]; autoRun?: boolean; socketGateway?: string; socketGatewayToken?: string }) {
   const workerRef = useRef<Worker | null>(null);
   const consoleRef = useRef<HTMLDivElement>(null);
   const [lines, setLines] = useState<ConsoleLine[]>([]);
@@ -130,7 +132,7 @@ function WorkerBody({ wasmBytes, classNames, autoRun, socketGateway }: { wasmByt
       setStatus("error");
       setLines((prev) => [...prev, { text: `[worker error] ${e.message}`, isErr: true }]);
     };
-    worker.postMessage({ type: "run", wasm: wasmRef.current, classNames: classNamesRef.current ?? [], socketGateway: socketGateway ?? "" });
+    worker.postMessage({ type: "run", wasm: wasmRef.current, classNames: classNamesRef.current ?? [], socketGateway: socketGateway ?? "", socketGatewayToken: socketGatewayToken ?? "" });
   };
 
   return (

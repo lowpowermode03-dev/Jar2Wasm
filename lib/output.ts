@@ -26,7 +26,7 @@ export interface OutputInput {
   generatedAt: string; // ISO timestamp supplied by caller for determinism in tests
   memoryPages?: { initial: number; max: number };
   /** Runtime networking/best-effort settings baked into config/runtime.json. */
-  runtimeConfig?: { socketGateway?: string; bestEffort?: boolean };
+  runtimeConfig?: { socketGateway?: string; socketGatewayToken?: string; bestEffort?: boolean };
 }
 
 export interface OutputProject {
@@ -159,6 +159,8 @@ async function boot() {
   const setStatus = (s) => { if (statusEl) statusEl.textContent = s; };
   let config = {};
   try { config = await (await fetch("config/runtime.json")).json(); } catch (e) { /* defaults */ }
+  if (config.socketGateway) window.__JAR2WASM_SOCKET_GATEWAY__ = config.socketGateway;
+  if (config.socketGatewayToken) window.__JAR2WASM_SOCKET_GATEWAY_TOKEN__ = config.socketGatewayToken;
   setStatus("Loading WebAssembly module…");
   const bytes = await (await fetch("wasm/application.wasm")).arrayBuffer();
   const { instance } = await window.Jar2WasmRuntime.instantiate(bytes, {
@@ -373,6 +375,13 @@ export const SOCKET_GATEWAY_SOURCE = [
   "//   POST /close    {session}               -> {ok:true}",
   "//   GET  /health                           -> {ok:true, sessions:n}",
   "//",
+  "// Optional shared-secret token: set JAR2WASM_GATEWAY_TOKEN=... on the",
+  "// gateway (and the matching \"Socket gateway token\" in Jar2Wasm's Config).",
+  "// When set, every endpoint except /health requires the header",
+  "// X-Jar2Wasm-Gateway-Token: <token> (or ?token=...). Deployed gateways are",
+  "// internet-facing, so a token is strongly recommended there; the local",
+  "// 127.0.0.1 default works fine without one.",
+  "//",
   "// This is a local development bridge, not an internet-facing service:",
   "// CORS is wide open and there is no authentication. Bind it to 127.0.0.1",
   "// (the default) unless you understand the exposure. Node built-ins only.",
@@ -460,8 +469,16 @@ export const SOCKET_GATEWAY_SOURCE = [
   "        return;",
   "      }",
   "      if (url.pathname === \"/health\") {",
-  "        sendJson(res, 200, { ok: true, sessions: sessions.size });",
+  "        sendJson(res, 200, { ok: true, sessions: sessions.size, protected: Boolean(process.env.JAR2WASM_GATEWAY_TOKEN) });",
   "        return;",
+  "      }",
+  "      const requiredToken = process.env.JAR2WASM_GATEWAY_TOKEN ?? \"\";",
+  "      if (requiredToken !== \"\") {",
+  "        const presented = String(req.headers[\"x-jar2wasm-gateway-token\"] ?? url.searchParams.get(\"token\") ?? \"\");",
+  "        if (presented !== requiredToken) {",
+  "          sendJson(res, 401, { error: \"unauthorized: missing or wrong gateway token\" });",
+  "          return;",
+  "        }",
   "      }",
   "      if (req.method === \"POST\" && url.pathname === \"/connect\") {",
   "        const body = await readJsonBody(req);",
@@ -632,6 +649,7 @@ export function buildOutputProject(input: OutputInput): OutputProject {
       heapBase: input.translated.heapBase,
       generatedAt: mtimeNote,
       ...(input.runtimeConfig?.socketGateway ? { socketGateway: input.runtimeConfig.socketGateway } : {}),
+      ...(input.runtimeConfig?.socketGatewayToken ? { socketGatewayToken: input.runtimeConfig.socketGatewayToken } : {}),
       ...(input.runtimeConfig?.bestEffort ? { bestEffort: true } : {}),
     }, null, 2) + "\n");
     // include small text resources from the package

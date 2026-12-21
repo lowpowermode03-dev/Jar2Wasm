@@ -849,7 +849,7 @@ function ResultSection({ item, config }: { item: QueueItem; config: ConversionCo
     preview = html ? (
       <PreviewPanel mode="html" htmlDoc={html} title="Run the packaged application" />
     ) : wasmBytes ? (
-      <PreviewPanel mode="worker" wasmBytes={wasmBytes} title="Run the packaged application" socketGateway={config.socketGateway} />
+      <PreviewPanel mode="worker" wasmBytes={wasmBytes} title="Run the packaged application" socketGateway={config.socketGateway} socketGatewayToken={config.socketGatewayToken} />
     ) : (
       <div className="banner banner-info">This package has no HTML entry point or runnable WASM export to preview. Download the project to inspect it.</div>
     );

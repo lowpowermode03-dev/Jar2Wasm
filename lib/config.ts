@@ -17,6 +17,10 @@ export interface ConversionConfig {
    *  e.g. "http://localhost:8787". Undefined/empty = raw sockets unavailable;
    *  HTTP (URL/URLConnection) works without it over synchronous XHR. */
   socketGateway?: string;
+  /** Shared secret for token-protected gateways (e.g. the free Vercel
+   *  deployment in gateway/vercel/). Sent as X-Jar2Wasm-Gateway-Token to
+   *  the gateway only — never to application HTTP URLs. */
+  socketGatewayToken?: string;
   /** Best-effort conversion: still convert JARs that reference unsupported
    *  APIs; those calls become labeled runtime stubs that throw
    *  UnsupportedOperationException and are recorded in coverage. */
@@ -84,6 +88,19 @@ export function normalizeConfig(input: unknown): { config: ConversionConfig; err
       }
     }
   }
+  const gwt = root.socketGatewayToken;
+  if (gwt !== undefined && gwt !== null) {
+    if (typeof gwt !== "string") {
+      errors.push(`socketGatewayToken: not a string (${String(gwt)}) — ignoring.`);
+    } else {
+      const trimmed = gwt.trim();
+      if (trimmed !== "") {
+        if (/\s/.test(trimmed)) errors.push("socketGatewayToken: must not contain whitespace — ignoring.");
+        else if (trimmed.length > 512) errors.push("socketGatewayToken: longer than 512 characters — ignoring.");
+        else cfg.socketGatewayToken = trimmed;
+      }
+    }
+  }
   if (root.bestEffort !== undefined && root.bestEffort !== null) {
     if (typeof root.bestEffort === "boolean") cfg.bestEffort = root.bestEffort;
     else errors.push(`bestEffort: not a boolean (${String(root.bestEffort)}) — ignoring.`);
@@ -96,7 +113,7 @@ export function normalizeConfig(input: unknown): { config: ConversionConfig; err
 }
 
 export function serializeConfig(cfg: ConversionConfig): string {
-  return JSON.stringify({ limits: cfg.limits, initialPages: cfg.initialPages, maxPages: cfg.maxPages, socketGateway: cfg.socketGateway, bestEffort: cfg.bestEffort }, null, 2);
+  return JSON.stringify({ limits: cfg.limits, initialPages: cfg.initialPages, maxPages: cfg.maxPages, socketGateway: cfg.socketGateway, socketGatewayToken: cfg.socketGatewayToken, bestEffort: cfg.bestEffort }, null, 2);
 }
 
 export function parseConfig(json: string): { config: ConversionConfig; errors: string[] } {

@@ -99,7 +99,8 @@ BigInteger — see the strategy B notes above). `java.io.File`, file streams,
 system and pure parsing/equality. Networking is bridged rather than
 refused: HTTP (`URL.openStream`, `URLConnection`/`HttpURLConnection`) runs
 over synchronous XHR, and raw `java.net.Socket` traffic runs through the
-shipped long-poll gateway (`node gateway/socket-gateway.mjs`) because
+shipped long-poll gateway (`node gateway/socket-gateway.mjs` locally, or
+the free Vercel serverless deployment in `gateway/vercel/`) because
 browsers have no blocking TCP API and async WebSocket callbacks cannot fire
 while the single-threaded WASM `run()` blocks the event loop. Native methods,
 real thread execution, GUI windows and reflection remain strict-mode
