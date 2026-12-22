@@ -5,10 +5,11 @@ that renders the in-app page at `/updates` (a test keeps the two in sync). Histo
 “Honest limits” describe what was true **at that release** — limitations are retired
 in later entries, never edited away.
 
-- 12 releases · 66 highlights · 15 called-out fixes · 2026-12-20 → 2026-12-21
+- 13 releases · 70 highlights · 16 called-out fixes · 2026-12-20 → 2026-12-21
 
 ## Contents
 
+- [1.2.1 — Zip download timezone fix (Americas)](#121)
 - [1.2.0 — Headless AWT/Swing + Java serialization subset](#120)
 - [1.1.0 — Gateway for everyone + the big update log](#110)
 - [1.0.9 — Analyzer refresh + entry-point fallback](#109)
@@ -21,6 +22,21 @@ in later entries, never edited away.
 - [1.0.2 — The 95-feature overhaul](#102)
 - [1.0.1 — TeaVM-level classlib + exception model](#101)
 - [1.0.0 — Jar2Wasm is born](#100)
+
+## [1.2.1] 2026-12-21 — Zip download timezone fix (Americas) (“1980, safely”) · Patch
+
+Downloading a generated project threw '[error] date not in range 1980-2099' for every user west of UTC. The deterministic-zip fixed timestamp was a UTC instant on the DOS epoch boundary (1980-01-01T00:00:00Z), which is still Dec 1979 in local time across the Americas — and the zip library validates the local year. Fixed by constructing the fixed mtime in local time (mid-1980, noon), which is in-range everywhere and byte-identical in every timezone. Our test environment runs UTC, which is why this shipped unnoticed in 1.2.0.
+
+### Highlights
+
+- Root cause: fflate converts zip entry timestamps with local-time date fields (getFullYear() - 1980), and our deterministic-packaging default was the UTC instant 1980-01-01T00:00:00Z — 1979-12-31 19:00 in US Eastern — so zipSync threw 'date not in range 1980-2099' on every project download for Americas users.
+- Fix: zipOutputProject now builds its fixed mtime fresh per call as local time (15 June 1980, noon). Local construction lands safely inside the DOS range at every UTC offset (±14h extremes included) and yields identical DOS bytes in all timezones, preserving the deterministic-output guarantee.
+- Regression test (tests/output.test.ts) switches the process timezone to America/New_York (UTC-5) and Pacific/Kiritimati (UTC+14) and asserts byte-identical zips with no throw — plus a sanity check that the old UTC-boundary date really is 1979 in New York, so the test cannot silently go vacuous.
+- No other call sites feed boundary dates to the zipper: sample generation uses current-time mtimes, and generatedAt strings in project files are informational text, not zip entry dates.
+
+### Fixes
+
+- Project-download ZIP failure ('date not in range 1980-2099') for all users in negative UTC offsets — the error surfaced raw in the browser console/UI on every export attempt.
 
 ## [1.2.0] 2026-12-21 — Headless AWT/Swing + Java serialization subset (“Fourteen blockers, retired”) · Minor
 
