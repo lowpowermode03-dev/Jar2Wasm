@@ -711,7 +711,12 @@ export function buildOutputProject(input: OutputInput): OutputProject {
   return { files };
 }
 
-export function zipOutputProject(project: OutputProject, fixedMtime = new Date("1980-01-01T00:00:00Z")): Uint8Array {
+export function zipOutputProject(project: OutputProject, fixedMtime: Date = new Date(1980, 5, 15, 12, 0, 0)): Uint8Array {
+  // The default mtime is built fresh in LOCAL time (mid-1980, noon) on every
+  // call: fflate reads local date fields, so a UTC instant on the DOS epoch
+  // boundary (1980-01-01T00:00:00Z) is still 1979 west of UTC and zipSync
+  // throws "date not in range 1980-2099" for every Americas user. Local
+  // construction also makes the DOS bytes identical in every timezone.
   const obj: Record<string, Uint8Array> = {};
   const enc = new TextEncoder();
   const sorted = [...project.files.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
